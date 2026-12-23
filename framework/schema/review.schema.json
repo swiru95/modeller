@@ -3,36 +3,124 @@
   "title": "Design review",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "review", "objectives", "boundaries", "elements", "data_assets", "flows", "relations"],
+  "required": [
+    "schema_version",
+    "review",
+    "objectives",
+    "boundaries",
+    "elements",
+    "data_assets",
+    "flows",
+    "relations"
+  ],
   "properties": {
-    "schema_version": {"const": "0.1.0"},
+    "schema_version": {
+      "const": "0.1.0"
+    },
     "review": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "private"],
-      "properties": {"id": {"$ref": "#/$defs/id"}, "name": {"type": "string"}, "private": {"type": "boolean"}}
+      "required": [
+        "id",
+        "name",
+        "private"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "private": {
+          "type": "boolean"
+        }
+      }
     },
     "objectives": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["business_purpose"],
+      "required": [
+        "business_purpose"
+      ],
       "properties": {
-        "business_purpose": {"type": "string"},
-        "processes": {"type": "array", "items": {"type": "string"}},
-        "compliance": {"type": "array", "items": {"type": "string"}},
-        "impact_criteria": {"type": "string"}
+        "business_purpose": {
+          "type": "string"
+        },
+        "processes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "compliance": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "impact_criteria": {
+          "type": "string"
+        },
+        "criticality": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "threat_actors": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "external",
+              "insider",
+              "supplier"
+            ]
+          }
+        },
+        "multi_tenant": {
+          "type": "boolean"
+        }
       }
     },
-    "sources": {"type": "array", "items": {"type": "object"}},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
     "boundaries": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "type", "name"],
+        "required": [
+          "id",
+          "type",
+          "name"
+        ],
         "properties": {
-          "id": {"$ref": "#/$defs/id"}, "type": {"type": "string"}, "name": {"type": "string"},
-          "parent": {"$ref": "#/$defs/id"}, "service": {"type": "string"}, "facts": {"$ref": "#/$defs/facts"}
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "$ref": "#/$defs/id"
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+:[A-Za-z0-9 ._-]+$"
+          },
+          "facts": {
+            "$ref": "#/$defs/facts"
+          }
         }
       }
     },
@@ -41,12 +129,48 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "class", "name", "boundary"],
+        "required": [
+          "id",
+          "class",
+          "name",
+          "boundary"
+        ],
         "properties": {
-          "id": {"$ref": "#/$defs/id"}, "class": {"type": "string"}, "name": {"type": "string"},
-          "boundary": {"$ref": "#/$defs/id"}, "component_types": {"type": "array", "items": {"type": "string"}},
-          "service": {"type": "string"}, "in_scope": {"type": "boolean"}, "evidence": {"$ref": "#/$defs/evidence"},
-          "facts": {"$ref": "#/$defs/facts"}
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "class": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "boundary": {
+            "$ref": "#/$defs/id"
+          },
+          "component_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+:[A-Za-z0-9 ._-]+$"
+          },
+          "in_scope": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          },
+          "facts": {
+            "$ref": "#/$defs/facts"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
@@ -55,8 +179,21 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name"],
-        "properties": {"id": {"$ref": "#/$defs/id"}, "name": {"type": "string"}, "facts": {"$ref": "#/$defs/facts"}}
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "facts": {
+            "$ref": "#/$defs/facts"
+          }
+        }
       }
     },
     "flows": {
@@ -64,16 +201,52 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "source", "target"],
+        "required": [
+          "id",
+          "source",
+          "target"
+        ],
         "properties": {
-          "id": {"$ref": "#/$defs/id"}, "source": {"$ref": "#/$defs/id"}, "target": {"$ref": "#/$defs/id"},
-          "type": {"enum": ["request", "telemetry"]},
-          "label": {"type": "string"},
-          "data": {"type": "array", "items": {"$ref": "#/$defs/id"}},
-          "data_direction": {"enum": ["source_to_target", "target_to_source", "both"]},
-          "assumption": {"type": "string"},
-          "evidence": {"$ref": "#/$defs/evidence"},
-          "facts": {"$ref": "#/$defs/facts"}
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "source": {
+            "$ref": "#/$defs/id"
+          },
+          "target": {
+            "$ref": "#/$defs/id"
+          },
+          "type": {
+            "enum": [
+              "request",
+              "telemetry"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "data_direction": {
+            "enum": [
+              "source_to_target",
+              "target_to_source",
+              "both"
+            ]
+          },
+          "assumption": {
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          },
+          "facts": {
+            "$ref": "#/$defs/facts"
+          }
         }
       }
     },
@@ -82,31 +255,120 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["type", "source", "target"],
+        "required": [
+          "type",
+          "source",
+          "target"
+        ],
         "properties": {
-          "type": {"enum": ["stores", "processes", "authenticates_as", "has_permission", "manages", "hosted_on", "depends_on", "part_of", "protected_by", "logs_to"]},
-          "source": {"$ref": "#/$defs/id"}, "target": {"$ref": "#/$defs/id"},
-          "control": {"type": "string"}, "evidence": {"$ref": "#/$defs/evidence"}
+          "type": {
+            "enum": [
+              "stores",
+              "processes",
+              "authenticates_as",
+              "has_permission",
+              "manages",
+              "hosted_on",
+              "depends_on",
+              "part_of",
+              "protected_by",
+              "logs_to"
+            ]
+          },
+          "source": {
+            "$ref": "#/$defs/id"
+          },
+          "target": {
+            "$ref": "#/$defs/id"
+          },
+          "control": {
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          }
         }
       }
     },
-    "call_facts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/facts"}},
+    "call_facts": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/facts"
+      }
+    },
     "decisions": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["threat", "decision", "reason"],
-        "properties": {"threat": {"type": "string"}, "decision": {"enum": ["dismissed"]}, "reason": {"type": "string", "minLength": 1}}
+        "required": [
+          "threat",
+          "decision",
+          "reason"
+        ],
+        "properties": {
+          "threat": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "dismissed"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "resolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question",
+          "note"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "pattern": "^design:"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       }
     }
   },
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
     "evidence": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {"file": {"type": "string"}, "page": {"type": "integer"}, "quote": {"type": "string"}, "note": {"type": "string"}},
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "page": {
+          "type": "integer"
+        },
+        "quote": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
       "minProperties": 1
     },
     "facts": {
@@ -114,13 +376,47 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["source"],
+        "required": [
+          "source"
+        ],
         "properties": {
-          "value": {"type": ["string", "array", "boolean", "number", "null"]},
-          "status": {"enum": ["known", "inferred", "unknown", "conflicting", "not_applicable"]},
-          "source": {"enum": ["user", "document", "parsed", "ai_extracted", "derived"]},
-          "evidence": {"$ref": "#/$defs/evidence"},
-          "confirmed_by_user": {"type": "boolean"}
+          "value": {
+            "type": [
+              "string",
+              "array",
+              "boolean",
+              "number",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "known",
+              "inferred",
+              "unknown",
+              "conflicting",
+              "not_applicable"
+            ]
+          },
+          "source": {
+            "enum": [
+              "user",
+              "document",
+              "parsed",
+              "ai_extracted",
+              "derived"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          },
+          "confirmed_by_user": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     }

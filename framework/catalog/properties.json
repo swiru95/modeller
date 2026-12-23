@@ -1,60 +1,1010 @@
 {
   "flow": {
-    "encryption_in_transit": {"values": ["none", "tls", "mutual_tls", "vpn"], "question": "Is the connection from {source} to {target} encrypted?", "why": "Unencrypted traffic can be read or changed on the way.", "ask": "platform team"}
+    "encryption_in_transit": {
+      "values": [
+        "none",
+        "tls",
+        "mutual_tls",
+        "vpn"
+      ],
+      "labels": {
+        "none": "Not encrypted",
+        "tls": "TLS",
+        "mutual_tls": "Mutual TLS",
+        "vpn": "Inside a VPN tunnel"
+      },
+      "question": "Is the connection from {source} to {target} encrypted?",
+      "why": "Unencrypted traffic can be read or changed on the way.",
+      "ask": "platform team"
+    }
   },
   "call": {
-    "authentication": {"values": ["none", "shared_secret", "token", "mutual_tls", "cloud_iam", "sso_mfa"], "question": "How does {target} authenticate {origin}?", "why": "Without it anyone who reaches {target} can act as {origin}.", "ask": "development team"},
-    "authorisation": {"values": ["none", "coarse", "fine_grained"], "question": "What may {origin} do on {target}, and where is that enforced?", "why": "Coarse permissions let one caller reach another's data.", "ask": "development team"}
+    "authentication": {
+      "values": [
+        "none",
+        "shared_secret",
+        "token",
+        "mutual_tls",
+        "cloud_iam",
+        "sso_mfa"
+      ],
+      "labels": {
+        "none": "No authentication: anyone who reaches it is accepted",
+        "shared_secret": "Shared secret: API key or static password",
+        "token": "Signed token (OAuth / OIDC)",
+        "mutual_tls": "Client certificate (mutual TLS)",
+        "cloud_iam": "Cloud workload identity (IAM, managed identity)",
+        "sso_mfa": "Single sign-on with MFA"
+      },
+      "question": "How does {target} authenticate {origin}?",
+      "why": "Without it anyone who reaches {target} can act as {origin}.",
+      "ask": "development team"
+    },
+    "authorisation": {
+      "values": [
+        "none",
+        "coarse",
+        "fine_grained"
+      ],
+      "labels": {
+        "none": "Any authenticated caller may do anything",
+        "coarse": "Role-wide permissions",
+        "fine_grained": "Least privilege, checked per object or tenant"
+      },
+      "question": "What may {origin} do on {target}, and where is that enforced?",
+      "why": "Coarse permissions let one caller reach another's data.",
+      "ask": "development team"
+    },
+    "credential_lifetime": {
+      "values": [
+        "long_lived",
+        "short_lived"
+      ],
+      "labels": {
+        "long_lived": "Long-lived: months, or never expires",
+        "short_lived": "Short-lived and rotated"
+      },
+      "question": "How long do the credentials {origin} uses on {target} stay valid?",
+      "why": "A stolen long-lived credential keeps working.",
+      "ask": "development team",
+      "when": {
+        "fact_in": [
+          "authentication",
+          [
+            "shared_secret",
+            "token"
+          ]
+        ]
+      }
+    }
   },
   "compute": {
-    "input_validation": {"values": ["none", "partial", "enforced"], "when": {"receives_data": true}, "question": "Is all input to {name} validated (schema, size, content)?", "why": "Unchecked input leads to injection.", "ask": "development team"},
-    "rate_limiting": {"values": ["none", "enforced"], "when": {"exposed": true}, "question": "Are requests to {name} rate limited?", "why": "An entry point without limits can be flooded.", "ask": "development team"},
-    "security_logging": {"values": ["none", "application", "security_events"], "question": "Does {name} log who did what (security events, not only application logs)?", "why": "Without it actions cannot be traced or investigated.", "ask": "development team"},
-    "secrets_handling": {"values": ["in_code_or_env", "kubernetes_secret", "secrets_manager", "no_secrets"], "question": "Where does {name} keep passwords and keys?", "why": "Secrets in code, images or plain variables are easy to steal.", "ask": "platform team"},
-    "workload_identity": {"values": ["node_role", "static_keys", "broad_role", "least_privilege_role"], "question": "Which cloud identity does {name} use, and what may it do?", "why": "A compromised workload inherits every permission of its identity.", "ask": "platform team"},
-    "pod_security": {"values": ["privileged", "baseline", "restricted"], "when": {"component_types": ["container_platform"]}, "question": "Which Pod Security Standard is enforced for {name}?", "why": "A privileged container can take over its node.", "ask": "platform team"},
-    "image_assurance": {"values": ["none", "scanned", "signed_and_scanned"], "question": "Are images for {name} scanned and signed, and is that enforced at deploy time?", "why": "A tampered or vulnerable image runs with the workload's rights.", "ask": "platform team"}
+    "input_validation": {
+      "values": [
+        "none",
+        "partial",
+        "enforced"
+      ],
+      "labels": {
+        "none": "No validation",
+        "partial": "Some inputs validated",
+        "enforced": "All input validated, parameterised queries"
+      },
+      "question": "Is all input to {name} validated (schema, size, content)?",
+      "why": "Unchecked input leads to injection.",
+      "ask": "development team",
+      "when": {
+        "receives_data": true
+      }
+    },
+    "rate_limiting": {
+      "values": [
+        "none",
+        "enforced"
+      ],
+      "labels": {
+        "none": "No limits",
+        "enforced": "Limits and quotas enforced"
+      },
+      "question": "Are requests to {name} rate limited?",
+      "why": "An entry point without limits can be flooded.",
+      "ask": "development team",
+      "when": {
+        "exposed": true
+      }
+    },
+    "replay_protection": {
+      "values": [
+        "none",
+        "idempotent"
+      ],
+      "labels": {
+        "none": "A repeated or forged message is processed again",
+        "idempotent": "Messages are de-duplicated or processing is idempotent"
+      },
+      "question": "What does {name} do with a repeated or forged message?",
+      "why": "Replayed messages repeat business actions.",
+      "ask": "development team",
+      "when": {
+        "consumes": true
+      }
+    },
+    "tenant_isolation": {
+      "values": [
+        "none",
+        "enforced"
+      ],
+      "labels": {
+        "none": "Tenants are separated only by application logic",
+        "enforced": "Isolation is enforced and tested"
+      },
+      "question": "How does {name} keep one tenant away from another's data?",
+      "why": "One missing filter exposes every customer.",
+      "ask": "development team",
+      "when": {
+        "multi_tenant": true
+      }
+    },
+    "security_logging": {
+      "values": [
+        "none",
+        "application",
+        "security_events"
+      ],
+      "labels": {
+        "none": "Nothing is logged",
+        "application": "Application logs only",
+        "security_events": "Security events with the caller's identity"
+      },
+      "question": "Does {name} log who did what (security events, not only application logs)?",
+      "why": "Without it actions cannot be traced or investigated.",
+      "ask": "development team"
+    },
+    "secrets_handling": {
+      "values": [
+        "in_code_or_env",
+        "kubernetes_secret",
+        "secrets_manager",
+        "no_secrets"
+      ],
+      "labels": {
+        "in_code_or_env": "In code, images or environment variables",
+        "kubernetes_secret": "Kubernetes secret",
+        "secrets_manager": "A secrets manager",
+        "no_secrets": "It holds no secrets"
+      },
+      "question": "Where does {name} keep passwords and keys?",
+      "why": "Secrets in code, images or plain variables are easy to steal.",
+      "ask": "platform team"
+    },
+    "workload_identity": {
+      "values": [
+        "node_role",
+        "static_keys",
+        "broad_role",
+        "least_privilege_role"
+      ],
+      "labels": {
+        "node_role": "Uses the node's or host's identity",
+        "static_keys": "Static access keys",
+        "broad_role": "Own identity with broad permissions",
+        "least_privilege_role": "Own identity, only what it needs"
+      },
+      "question": "Which cloud identity does {name} use, and what may it do?",
+      "why": "A compromised workload inherits every permission of its identity.",
+      "ask": "platform team"
+    },
+    "pod_security": {
+      "values": [
+        "privileged",
+        "baseline",
+        "restricted"
+      ],
+      "labels": {
+        "privileged": "Privileged",
+        "baseline": "Baseline standard",
+        "restricted": "Restricted standard"
+      },
+      "question": "Which Pod Security Standard is enforced for {name}?",
+      "why": "A privileged container can take over its node.",
+      "ask": "platform team",
+      "when": {
+        "component_types": [
+          "container_platform"
+        ]
+      }
+    },
+    "image_assurance": {
+      "values": [
+        "none",
+        "scanned",
+        "signed_and_scanned"
+      ],
+      "labels": {
+        "none": "Neither scanned nor signed",
+        "scanned": "Scanned",
+        "signed_and_scanned": "Signed and scanned, enforced at deploy"
+      },
+      "question": "Are images for {name} scanned and signed, and is that enforced at deploy time?",
+      "why": "A tampered or vulnerable image runs with the workload's rights.",
+      "ask": "platform team"
+    }
   },
   "data_store": {
-    "encryption_at_rest": {"values": ["none", "provider_key", "customer_key"], "question": "Is data in {name} encrypted at rest, and who owns the key?", "why": "Snapshots, backups and disks can be read otherwise.", "ask": "platform team"},
-    "public_access": {"values": ["yes", "no"], "question": "Can {name} be reached from the internet?", "why": "A public data store needs only one stolen password.", "ask": "platform team"},
-    "backup": {"values": ["none", "enabled", "tested"], "question": "Is {name} backed up, and has a restore been tested?", "why": "Destroyed or encrypted data cannot otherwise be recovered.", "ask": "platform team"},
-    "access_logging": {"values": ["none", "enabled"], "question": "Is access to {name} logged?", "why": "Theft or changes leave no trace otherwise.", "ask": "platform team"}
+    "encryption_at_rest": {
+      "values": [
+        "none",
+        "provider_key",
+        "customer_key"
+      ],
+      "labels": {
+        "none": "Not encrypted",
+        "provider_key": "Encrypted with the provider's key",
+        "customer_key": "Encrypted with a key you control"
+      },
+      "question": "Is data in {name} encrypted at rest, and who owns the key?",
+      "why": "Snapshots, backups and disks can be read otherwise.",
+      "ask": "platform team"
+    },
+    "public_access": {
+      "values": [
+        "yes",
+        "no"
+      ],
+      "labels": {
+        "yes": "Reachable from the internet",
+        "no": "Not reachable from the internet"
+      },
+      "question": "Can {name} be reached from the internet?",
+      "why": "A public data store needs only one stolen password.",
+      "ask": "platform team"
+    },
+    "network_restriction": {
+      "values": [
+        "any",
+        "network",
+        "callers_only"
+      ],
+      "labels": {
+        "any": "Any network source",
+        "network": "Anything inside the network",
+        "callers_only": "Only the drawn callers (security groups, firewall)"
+      },
+      "question": "Which network sources can connect to {name}?",
+      "why": "A foothold anywhere in the network should not reach the data.",
+      "ask": "platform team"
+    },
+    "admin_access": {
+      "values": [
+        "shared_or_standing",
+        "named_audited"
+      ],
+      "labels": {
+        "shared_or_standing": "Shared or standing administrator accounts",
+        "named_audited": "Named, time-bound and audited access"
+      },
+      "question": "Who has administrator access to {name}, and how (including break-glass)?",
+      "why": "Administrators bypass the application's controls.",
+      "ask": "platform team"
+    },
+    "backup": {
+      "values": [
+        "none",
+        "enabled",
+        "tested"
+      ],
+      "labels": {
+        "none": "No backups",
+        "enabled": "Backups exist, restore not tested",
+        "tested": "Backups with a tested restore"
+      },
+      "question": "Is {name} backed up, and has a restore been tested?",
+      "why": "Destroyed or encrypted data cannot otherwise be recovered.",
+      "ask": "platform team"
+    },
+    "deletion_protection": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Is deletion protection on for {name}?",
+      "why": "One command should not remove the data.",
+      "ask": "platform team"
+    },
+    "change_tracking": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Can you tell who changed a record in {name}, and what it was before?",
+      "why": "Silent changes to records go unnoticed.",
+      "ask": "development team"
+    },
+    "access_logging": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Is access to {name} logged?",
+      "why": "Theft leaves no trace otherwise.",
+      "ask": "platform team"
+    }
   },
   "integration": {
-    "encryption_at_rest": {"values": ["none", "provider_key", "customer_key"], "question": "Are messages in {name} encrypted at rest?", "why": "Stored messages can be read otherwise.", "ask": "platform team"},
-    "access_policy": {"values": ["public", "broad", "least_privilege"], "question": "Who may send to and receive from {name}?", "why": "A broad policy lets other identities inject or steal messages.", "ask": "platform team"},
-    "dead_letter_queue": {"values": ["none", "configured"], "question": "What happens to messages that fail on {name} (dead-letter queue)?", "why": "One bad message can block processing.", "ask": "development team"}
+    "encryption_at_rest": {
+      "values": [
+        "none",
+        "provider_key",
+        "customer_key"
+      ],
+      "labels": {
+        "none": "Not encrypted",
+        "provider_key": "Encrypted with the provider's key",
+        "customer_key": "Encrypted with a key you control"
+      },
+      "question": "Are messages in {name} encrypted at rest?",
+      "why": "Stored messages can be read otherwise.",
+      "ask": "platform team"
+    },
+    "access_policy": {
+      "values": [
+        "public",
+        "broad",
+        "least_privilege"
+      ],
+      "labels": {
+        "public": "Anyone",
+        "broad": "Many roles in the account",
+        "least_privilege": "Only the named producer and consumer"
+      },
+      "question": "Who may send to and receive from {name}?",
+      "why": "A broad policy lets other identities inject or steal messages.",
+      "ask": "platform team"
+    },
+    "dead_letter_queue": {
+      "values": [
+        "none",
+        "configured"
+      ],
+      "labels": {
+        "none": "Failed messages are retried forever",
+        "configured": "Dead-letter queue configured"
+      },
+      "question": "What happens to messages that fail on {name}?",
+      "why": "One bad message can block processing.",
+      "ask": "development team"
+    },
+    "quota": {
+      "values": [
+        "none",
+        "enforced"
+      ],
+      "labels": {
+        "none": "No limits or alarms",
+        "enforced": "Limits and alarms in place"
+      },
+      "question": "Are there limits on the volume {name} accepts?",
+      "why": "A flood costs money and starves consumers.",
+      "ask": "platform team"
+    }
   },
   "network": {
-    "waf_mode": {"values": ["none", "detect", "block"], "when": {"component_types": ["load_balancer"]}, "question": "Is the web application firewall on {name} in blocking mode?", "why": "A firewall that only detects stops nothing.", "ask": "security team"},
-    "tls_policy": {"values": ["legacy", "modern"], "when": {"component_types": ["load_balancer"]}, "question": "Which TLS security policy does {name} use?", "why": "Old protocol versions can be downgraded and read.", "ask": "platform team"},
-    "access_logging": {"values": ["none", "enabled"], "when": {"component_types": ["load_balancer"]}, "question": "Are access logs enabled on {name}?", "why": "Attacks at the edge cannot be investigated otherwise.", "ask": "platform team"},
-    "endpoint_policy": {"values": ["full_access", "restricted"], "when": {"component_types": ["private_endpoint"]}, "question": "Does the policy on {name} restrict which resources can be reached?", "why": "A full-access endpoint can carry data to another account.", "ask": "platform team"}
+    "waf_mode": {
+      "values": [
+        "none",
+        "detect",
+        "block"
+      ],
+      "labels": {
+        "none": "No firewall",
+        "detect": "Detects only",
+        "block": "Blocks, with managed rules"
+      },
+      "question": "Is the web application firewall on {name} in blocking mode?",
+      "why": "A firewall that only detects stops nothing.",
+      "ask": "security team",
+      "when": {
+        "component_types": [
+          "load_balancer"
+        ]
+      }
+    },
+    "tls_policy": {
+      "values": [
+        "legacy",
+        "modern"
+      ],
+      "labels": {
+        "legacy": "Old protocols allowed",
+        "modern": "Current policy only"
+      },
+      "question": "Which TLS security policy does {name} use?",
+      "why": "Old protocol versions can be downgraded and read.",
+      "ask": "platform team",
+      "when": {
+        "component_types": [
+          "load_balancer"
+        ]
+      }
+    },
+    "access_logging": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Are access logs enabled on {name}?",
+      "why": "Attacks at the edge cannot be investigated otherwise.",
+      "ask": "platform team",
+      "when": {
+        "component_types": [
+          "load_balancer"
+        ]
+      }
+    },
+    "endpoint_policy": {
+      "values": [
+        "full_access",
+        "restricted"
+      ],
+      "labels": {
+        "full_access": "Full access to the service",
+        "restricted": "Restricted to your own resources"
+      },
+      "question": "Does the policy on {name} restrict which resources can be reached?",
+      "why": "A full-access endpoint can carry data to another account.",
+      "ask": "platform team",
+      "when": {
+        "component_types": [
+          "private_endpoint"
+        ]
+      }
+    },
+    "vpn_authentication": {
+      "values": [
+        "pre_shared_key",
+        "certificate"
+      ],
+      "labels": {
+        "pre_shared_key": "Pre-shared key",
+        "certificate": "Certificates"
+      },
+      "question": "How do the ends of {name} authenticate each other?",
+      "why": "A leaked shared key lets anyone build the tunnel.",
+      "ask": "platform team",
+      "when": {
+        "component_types": [
+          "vpn"
+        ]
+      }
+    },
+    "ruleset": {
+      "values": [
+        "permissive",
+        "least_privilege"
+      ],
+      "labels": {
+        "permissive": "Broad allow rules",
+        "least_privilege": "Only required traffic allowed"
+      },
+      "question": "What does {name} allow through?",
+      "why": "Broad rules defeat the segmentation.",
+      "ask": "security team",
+      "when": {
+        "component_types": [
+          "firewall"
+        ]
+      }
+    }
   },
   "security_service": {
-    "log_access": {"values": ["broad", "restricted"], "when": {"component_types": ["logging_monitoring"]}, "question": "Who can read the logs in {name}?", "why": "Logs often contain personal data and tokens.", "ask": "security team"},
-    "log_protection": {"values": ["none", "protected"], "when": {"component_types": ["logging_monitoring"]}, "question": "Are logs in {name} retained and protected against deletion?", "why": "Attackers delete the evidence.", "ask": "security team"}
+    "log_access": {
+      "values": [
+        "broad",
+        "restricted"
+      ],
+      "labels": {
+        "broad": "Many people can read them",
+        "restricted": "Restricted to those who need it"
+      },
+      "question": "Who can read the logs in {name}?",
+      "why": "Logs often contain personal data and tokens.",
+      "ask": "security team",
+      "when": {
+        "component_types": [
+          "logging_monitoring"
+        ]
+      }
+    },
+    "log_protection": {
+      "values": [
+        "none",
+        "protected"
+      ],
+      "labels": {
+        "none": "Can be deleted or overwritten",
+        "protected": "Retained and protected"
+      },
+      "question": "Are logs in {name} retained and protected against deletion?",
+      "why": "Attackers delete the evidence.",
+      "ask": "security team",
+      "when": {
+        "component_types": [
+          "logging_monitoring"
+        ]
+      }
+    },
+    "alerting": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "Nobody is alerted",
+        "enabled": "Alerts reach someone who acts"
+      },
+      "question": "Does anything in {name} raise an alert that someone acts on?",
+      "why": "Logs nobody watches do not detect attacks.",
+      "ask": "security team",
+      "when": {
+        "component_types": [
+          "logging_monitoring"
+        ]
+      }
+    },
+    "key_access": {
+      "values": [
+        "broad",
+        "restricted"
+      ],
+      "labels": {
+        "broad": "Many identities can use the secrets or keys",
+        "restricted": "Each identity only its own"
+      },
+      "question": "Who can read secrets or use keys in {name}?",
+      "why": "Whoever reads the secrets owns the data.",
+      "ask": "security team",
+      "when": {
+        "component_types": [
+          "secrets_keys"
+        ]
+      }
+    },
+    "mfa": {
+      "values": [
+        "none",
+        "enforced"
+      ],
+      "labels": {
+        "none": "Not enforced",
+        "enforced": "Enforced for every user"
+      },
+      "question": "Does {name} enforce multi-factor authentication?",
+      "why": "One stolen password is otherwise enough.",
+      "ask": "security team",
+      "when": {
+        "component_types": [
+          "identity"
+        ]
+      }
+    }
+  },
+  "identity": {
+    "privilege": {
+      "values": [
+        "broad",
+        "least_privilege"
+      ],
+      "labels": {
+        "broad": "Broad permissions",
+        "least_privilege": "Only what it needs"
+      },
+      "question": "What may {name} do?",
+      "why": "It is what an attacker gets by stealing it.",
+      "ask": "platform team"
+    },
+    "credential_type": {
+      "values": [
+        "long_lived",
+        "short_lived"
+      ],
+      "labels": {
+        "long_lived": "Long-lived keys or passwords",
+        "short_lived": "Short-lived credentials"
+      },
+      "question": "Which kind of credential does {name} use?",
+      "why": "Long-lived credentials are stolen and reused.",
+      "ask": "platform team"
+    }
+  },
+  "actor": {
+    "credential_strength": {
+      "values": [
+        "password",
+        "password_mfa",
+        "phishing_resistant"
+      ],
+      "labels": {
+        "password": "Password only",
+        "password_mfa": "Password and second factor",
+        "phishing_resistant": "Phishing-resistant (passkey, hardware key)"
+      },
+      "question": "How do {name} users prove who they are?",
+      "why": "Accounts are taken over by phishing and password reuse.",
+      "ask": "security team",
+      "when": {
+        "human": true
+      }
+    },
+    "transaction_evidence": {
+      "values": [
+        "none",
+        "audit_trail",
+        "signed"
+      ],
+      "labels": {
+        "none": "No record ties an action to the person",
+        "audit_trail": "Audit trail per user",
+        "signed": "Signed requests"
+      },
+      "question": "Could {name} deny having made a request?",
+      "why": "Disputes need evidence.",
+      "ask": "business owner",
+      "when": {
+        "human": true
+      }
+    }
+  },
+  "external_system": {
+    "assurance": {
+      "values": [
+        "none",
+        "self_attested",
+        "certified"
+      ],
+      "labels": {
+        "none": "No assurance",
+        "self_attested": "Questionnaire or self-attestation",
+        "certified": "Independent certification (ISO 27001, SOC 2)"
+      },
+      "question": "What assurance do you have about {name}?",
+      "why": "Its compromise is your compromise.",
+      "ask": "business owner"
+    }
+  },
+  "process": {
+    "abuse_cases": {
+      "values": [
+        "not_analysed",
+        "analysed"
+      ],
+      "labels": {
+        "not_analysed": "Not analysed",
+        "analysed": "Abuse cases analysed and handled"
+      },
+      "question": "Have abuse cases of {name} been analysed?",
+      "why": "Valid requests in the wrong order or volume are attacks too.",
+      "ask": "business owner"
+    }
   },
   "data_asset": {
-    "classification": {"values": ["public", "internal", "confidential", "regulated"], "question": "How is \"{name}\" classified?", "why": "It sets the impact of every threat that touches this data.", "ask": "business owner"},
-    "categories": {"values": ["none", "personal", "payment_card", "health", "credentials"], "question": "Does \"{name}\" contain personal, card, health or credential data?", "why": "It decides which laws and standards apply, and whether privacy threats are analysed.", "ask": "business owner"}
+    "classification": {
+      "values": [
+        "public",
+        "internal",
+        "confidential",
+        "regulated"
+      ],
+      "labels": {
+        "public": "Public",
+        "internal": "Internal",
+        "confidential": "Confidential",
+        "regulated": "Regulated"
+      },
+      "question": "How is \"{name}\" classified?",
+      "why": "It sets the impact of every threat that touches this data.",
+      "ask": "business owner"
+    },
+    "categories": {
+      "values": [
+        "none",
+        "personal",
+        "payment_card",
+        "health",
+        "credentials"
+      ],
+      "labels": {
+        "none": "None of these",
+        "personal": "Personal data",
+        "payment_card": "Payment card data",
+        "health": "Health data",
+        "credentials": "Credentials"
+      },
+      "question": "Does \"{name}\" contain personal, card, health or credential data?",
+      "why": "It raises the impact and decides which laws apply.",
+      "ask": "business owner"
+    },
+    "availability_need": {
+      "values": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "labels": {
+        "low": "Days of outage are acceptable",
+        "medium": "Hours are acceptable",
+        "high": "Under an hour",
+        "critical": "No outage or loss is acceptable"
+      },
+      "question": "How long can the business do without \"{name}\"?",
+      "why": "It sets the impact of outage and data-loss threats.",
+      "ask": "business owner"
+    }
   },
   "boundary:cluster": {
-    "api_endpoint": {"values": ["public", "private"], "question": "Is the Kubernetes API of {name} reachable from the internet?", "why": "A public API server is attacked directly.", "ask": "platform team"},
-    "admin_access": {"values": ["shared_or_standing", "named_with_mfa"], "question": "Who administers {name}, from where, and with what authentication?", "why": "Administrator credentials control everything inside.", "ask": "platform team"},
-    "audit_logging": {"values": ["none", "enabled"], "question": "Is audit logging enabled for {name}?", "why": "Administrative actions cannot be traced otherwise.", "ask": "platform team"},
-    "secrets_encryption": {"values": ["none", "enabled"], "question": "Are Kubernetes secrets in {name} encrypted with a managed key?", "why": "Secrets are otherwise only encoded in the control plane store.", "ask": "platform team"},
-    "version_support": {"values": ["unsupported", "supported"], "question": "Is {name} on a supported Kubernetes version and patched?", "why": "Known vulnerabilities stay open otherwise.", "ask": "platform team"}
+    "api_endpoint": {
+      "values": [
+        "public",
+        "private"
+      ],
+      "labels": {
+        "public": "Reachable from the internet",
+        "private": "Private only"
+      },
+      "question": "Is the Kubernetes API of {name} reachable from the internet?",
+      "why": "A public API server is attacked directly.",
+      "ask": "platform team"
+    },
+    "admin_access": {
+      "values": [
+        "shared_or_standing",
+        "named_with_mfa"
+      ],
+      "labels": {
+        "shared_or_standing": "Shared or standing credentials",
+        "named_with_mfa": "Named people with MFA"
+      },
+      "question": "Who administers {name}, from where, and with what authentication?",
+      "why": "Administrator credentials control everything inside.",
+      "ask": "platform team"
+    },
+    "audit_logging": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Is audit logging enabled for {name}?",
+      "why": "Administrative actions cannot be traced otherwise.",
+      "ask": "platform team"
+    },
+    "secrets_encryption": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Are Kubernetes secrets in {name} encrypted with a managed key?",
+      "why": "Secrets are otherwise only encoded in the control plane store.",
+      "ask": "platform team"
+    },
+    "version_support": {
+      "values": [
+        "unsupported",
+        "supported"
+      ],
+      "labels": {
+        "unsupported": "Unsupported or unpatched",
+        "supported": "Supported and patched"
+      },
+      "question": "Is {name} on a supported Kubernetes version and patched?",
+      "why": "Known vulnerabilities stay open otherwise.",
+      "ask": "platform team"
+    },
+    "node_metadata": {
+      "values": [
+        "exposed",
+        "blocked"
+      ],
+      "labels": {
+        "exposed": "Pods can read the node's credentials",
+        "blocked": "Blocked (IMDSv2 hop limit, policy)"
+      },
+      "question": "Can pods in {name} reach the node's metadata service?",
+      "why": "It hands a pod the node's cloud credentials.",
+      "ask": "platform team"
+    }
   },
   "boundary:namespace": {
-    "network_policy": {"values": ["none", "default_deny"], "question": "Do network policies in {name} deny traffic by default?", "why": "One compromised pod can otherwise reach all others.", "ask": "platform team"}
+    "network_policy": {
+      "values": [
+        "none",
+        "default_deny"
+      ],
+      "labels": {
+        "none": "No policies",
+        "default_deny": "Traffic denied by default"
+      },
+      "question": "Do network policies in {name} deny traffic by default?",
+      "why": "One compromised pod can otherwise reach all others.",
+      "ask": "platform team"
+    },
+    "egress_policy": {
+      "values": [
+        "open",
+        "restricted"
+      ],
+      "labels": {
+        "open": "Pods can reach the internet",
+        "restricted": "Outbound traffic is restricted"
+      },
+      "question": "Where can pods in {name} send traffic?",
+      "why": "Open egress carries data out.",
+      "ask": "platform team"
+    }
   },
   "boundary:account": {
-    "admin_mfa": {"values": ["none", "enforced"], "question": "Is multi-factor authentication enforced for administrators of {name}?", "why": "A stolen password gives the whole account.", "ask": "security team"},
-    "audit_trail": {"values": ["none", "enabled"], "question": "Is an audit trail enabled across {name}?", "why": "Changes to resources cannot be traced otherwise.", "ask": "security team"}
+    "admin_mfa": {
+      "values": [
+        "none",
+        "enforced"
+      ],
+      "labels": {
+        "none": "Not enforced",
+        "enforced": "Enforced"
+      },
+      "question": "Is multi-factor authentication enforced for administrators of {name}?",
+      "why": "A stolen password gives the whole account.",
+      "ask": "security team"
+    },
+    "audit_trail": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Is an audit trail enabled across {name}?",
+      "why": "Changes to resources cannot be traced otherwise.",
+      "ask": "security team"
+    }
   },
   "boundary:vpc": {
-    "flow_logs": {"values": ["none", "enabled"], "question": "Are network flow logs enabled for {name}?", "why": "Network attacks cannot be investigated otherwise.", "ask": "platform team"}
+    "flow_logs": {
+      "values": [
+        "none",
+        "enabled"
+      ],
+      "labels": {
+        "none": "No",
+        "enabled": "Yes, enabled"
+      },
+      "question": "Are network flow logs enabled for {name}?",
+      "why": "Network attacks cannot be investigated otherwise.",
+      "ask": "platform team"
+    }
+  },
+  "boundary:subnet": {
+    "internet_route": {
+      "values": [
+        "yes",
+        "no"
+      ],
+      "labels": {
+        "yes": "It has a route to and from the internet",
+        "no": "Private: no inbound route"
+      },
+      "question": "Does {name} have a route to the internet?",
+      "why": "It decides what is directly reachable.",
+      "ask": "platform team",
+      "when": {
+        "has_members": [
+          "compute",
+          "data_store",
+          "integration"
+        ]
+      }
+    }
+  },
+  "boundary:site": {
+    "physical_access": {
+      "values": [
+        "open",
+        "controlled"
+      ],
+      "labels": {
+        "open": "Open to staff and visitors",
+        "controlled": "Controlled and logged"
+      },
+      "question": "Who can physically reach equipment in {name}?",
+      "why": "Physical access defeats most controls.",
+      "ask": "security team"
+    }
+  },
+  "boundary:corporate": {
+    "device_posture": {
+      "values": [
+        "unmanaged",
+        "managed"
+      ],
+      "labels": {
+        "unmanaged": "Unmanaged or unknown devices",
+        "managed": "Managed and compliant devices only"
+      },
+      "question": "Which devices in {name} can reach the system?",
+      "why": "A compromised laptop carries the user's access.",
+      "ask": "security team"
+    }
+  },
+  "objectives": {
+    "criticality": {
+      "values": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "labels": {
+        "low": "Low: an inconvenience",
+        "medium": "Medium: noticeable loss",
+        "high": "High: serious loss",
+        "critical": "Critical: the business is at stake"
+      },
+      "question": "What happens to the business if this system is compromised?",
+      "why": "A critical system raises the impact of every threat.",
+      "ask": "business owner"
+    },
+    "threat_actors": {
+      "values": [
+        "external",
+        "insider",
+        "supplier"
+      ],
+      "labels": {
+        "external": "External attacker",
+        "insider": "Insider",
+        "supplier": "Supplier or dependency"
+      },
+      "question": "Who would attack this? Choose all that apply.",
+      "why": "Insiders and suppliers change which threats are likely.",
+      "ask": "business owner"
+    },
+    "multi_tenant": {
+      "values": [
+        "yes",
+        "no"
+      ],
+      "labels": {
+        "yes": "Yes: several customers share it",
+        "no": "No"
+      },
+      "question": "Do several customers or tenants share this system?",
+      "why": "Shared systems need tenant isolation.",
+      "ask": "development team"
+    }
   }
 }

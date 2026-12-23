@@ -32,22 +32,21 @@ The VS Code extension that shows the same review is in [../extension](../extensi
 
 ## How a threat is judged
 
-- A rule names one property. A safe value makes the threat **covered**, another value **open**,
-  no value **conditional**, with a risk range over the possible answers.
-- A fact from a document or a model counts only with evidence.
-- Scores come from `data-schema/scripts/risk.py`, with two additions: a control in place caps the
-  risk at Low, and availability and logging threats ignore data classification.
-- A call (`origin~target`) runs through load balancers and endpoints to the first element behind
-  them, so authentication is asked once, end to end.
-- Questions are ordered by how far the answer can move the risk, weighted towards High and Critical.
-- A log sender is not counted as holding the log data; the collector is.
+- A rule names one property. A safe value that a person confirmed, or that the service guarantees,
+  makes the threat **covered**. A safe value only read from a document makes it **assumed**. An unsafe
+  value makes it **open**; no value makes it **conditional**, with a range over the possible answers.
+- Scores come from `data-schema/scripts/risk.py`, plus framework rules in `engine.py`: a confirmed
+  control lowers likelihood (to 0.5, or 1 for weaker controls), a partial one by a step, threats
+  needing a foothold count one step less exposed, and availability threats use availability need.
+- A call (`origin~target`) runs through load balancers and endpoints to the first element behind them.
+  Encryption is one threat per connection.
+- Attack paths follow legitimate access freely; taking control of a new workload needs a weakness.
+- What was not assessed is listed, never silently dropped.
 
 ## The map
 
-Drag objects, or a zone title to move everything in it; drag empty space to rotate; shift-drag to
-pan; click the map and scroll to zoom. **Layers** separates actors, security, network, compute,
-messaging and data by height. Positions are kept in the browser; **Export layout** downloads them.
-The page makes no network requests.
+`holo.js` draws it on a canvas with no dependencies; the report and the extension share it. The page
+makes no network requests.
 
 ## Not done yet
 

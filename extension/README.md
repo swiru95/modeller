@@ -16,16 +16,17 @@ The `.vsix` records where this repository is. If you move it, rebuild, or set `t
 
 ## Use
 
-Open a folder that contains a `review.json`, then pick the hexagon icon in the activity bar.
+Pick the hexagon icon in the activity bar. With no review open, it offers the example or a new review.
 
 | Want | Do |
 |---|---|
-| The map | **Open map** (globe), or **Open map in new window** for a floating window you can put on another screen |
+| The map | **Open map**, or **Open map in new window** for a floating window |
+| Answer questions | **Interview me**, a property on the map, or a question in the side bar |
 | Move things | Drag objects or zone titles. Positions are saved in `layout.json` beside the review |
-| Change a fact | Click a property on the map, in Components, or a question. Only the listed values are offered |
-| Undo an answer | Right-click the property: **Make unknown again** |
+| Undo an answer | Right-click the property: **Clear Answer** |
 | Reject a threat | The circle-slash icon on the threat, with a reason. Restore it the same way |
 | Wide tables | The table icon on a view's title |
+| Questions for a team | The copy icon on the Questions view |
 
 ## Test
 

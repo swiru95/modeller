@@ -1,175 +1,1859 @@
 [
-  {"id": "spoof-external", "on": "call", "where": {"origin": "external"}, "stride": "S", "severity": 4,
-   "title": "{origin} can be impersonated when calling {target}",
-   "property": "authentication", "ok": ["token", "mutual_tls", "cloud_iam", "sso_mfa"], "recommend": "token",
-   "control": "Caller authentication", "mitigation": "Authenticate {origin} on {target} with short-lived tokens or client certificates", "effort": "medium",
-   "refs": ["CWE-287", "CWE-306", "CAPEC-151", "T1078"], "checks": {}},
-  {"id": "spoof-service", "on": "call", "where": {"origin": "internal"}, "stride": "S", "severity": 3,
-   "title": "Another workload can impersonate {origin} when calling {target}",
-   "property": "authentication", "ok": ["token", "mutual_tls", "cloud_iam", "sso_mfa"], "recommend": "cloud_iam",
-   "control": "Service authentication", "mitigation": "Authenticate {origin} on {target} with a workload identity, not a shared secret", "effort": "medium",
-   "refs": ["CWE-287", "CAPEC-151", "CAPEC-560", "T1078"], "checks": {"aws:rds": ["RDS.10"], "aws:sqs": ["SQS.3"]}},
-  {"id": "authorisation", "on": "call", "stride": "EI", "severity": 3,
-   "title": "{origin} can reach data or actions on {target} that it should not",
-   "property": "authorisation", "ok": ["fine_grained"], "recommend": "fine_grained",
-   "control": "Fine-grained authorisation", "mitigation": "Enforce least privilege for {origin} on {target}, per object or tenant", "effort": "medium",
-   "refs": ["CWE-862", "CWE-639", "CAPEC-1"], "checks": {}},
-
-  {"id": "transit", "on": "hop", "stride": "TI", "severity": 3, "context": {"authn": "single"},
-   "title": "Data from {source} to {target} can be read or changed in transit",
-   "property": "encryption_in_transit", "ok": ["tls", "mutual_tls", "vpn"], "recommend": "tls",
-   "control": "Encryption in transit", "mitigation": "Require TLS between {source} and {target}", "effort": "low",
-   "refs": ["CWE-319", "CAPEC-157", "CAPEC-94", "T1040"], "checks": {"aws:alb": ["ELB.1", "ELB.18"]}},
-
-  {"id": "injection", "on": "element", "where": {"class": ["compute"], "receives_data": true}, "stride": "TE", "severity": 4,
-   "title": "Malicious input is executed by {name}",
-   "property": "input_validation", "ok": ["enforced"], "recommend": "enforced",
-   "compensating": [{"on": "via", "property": "waf_mode", "ok": ["block"], "strength": "partial", "label": "Web application firewall in blocking mode"}],
-   "control": "Input validation", "mitigation": "Validate every input to {name} against a schema and use parameterised queries", "effort": "medium",
-   "refs": ["CWE-20", "CWE-89", "CAPEC-66", "CAPEC-153", "T1190"], "checks": {"aws:alb": ["WAF.10", "ELB.4", "ELB.12"]}},
-  {"id": "flood", "data_sensitive": false, "on": "element", "where": {"class": ["compute"], "exposed": true}, "stride": "D", "severity": 2,
-   "title": "{name} can be flooded until it stops serving requests",
-   "property": "rate_limiting", "ok": ["enforced"], "recommend": "enforced",
-   "control": "Rate limiting", "mitigation": "Rate limit and set quotas for requests to {name}", "effort": "low",
-   "refs": ["CWE-770", "CAPEC-125", "T1499"], "checks": {}},
-  {"id": "repudiation", "data_sensitive": false, "on": "element", "where": {"class": ["compute"]}, "stride": "R", "severity": 2, "context": {"authn": "single"},
-   "title": "Actions on {name} cannot be traced to who did them",
-   "property": "security_logging", "ok": ["security_events"], "recommend": "security_events",
-   "control": "Security event logging", "mitigation": "Log authentication, authorisation and business actions in {name} with the caller's identity", "effort": "medium",
-   "refs": ["CWE-778"], "checks": {"kubernetes": ["k8s-concepts-security-security-checklist:kubernetes-logs-and-auditing"]}},
-  {"id": "secrets", "on": "element", "where": {"class": ["compute"]}, "stride": "I", "severity": 4, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Passwords and keys used by {name} can be stolen",
-   "property": "secrets_handling", "ok": ["secrets_manager", "no_secrets"], "recommend": "secrets_manager",
-   "control": "Managed secrets", "mitigation": "Keep secrets for {name} in a secrets manager and rotate them", "effort": "medium",
-   "refs": ["CWE-798", "CWE-522", "CAPEC-37", "T1552.001"],
-   "checks": {"aws:eks": ["SecretsManager.1"], "kubernetes": ["k8s-concepts-security-secrets-good-practices:kubernetes-configure-access-to-external-secrets"]}},
-  {"id": "overprivileged", "on": "element", "where": {"class": ["compute"]}, "stride": "E", "severity": 4, "context": {"exposure": "internal", "authn": "single", "blast_radius": "account"},
-   "title": "A compromised {name} can do far more in the cloud account than its job needs",
-   "property": "workload_identity", "ok": ["least_privilege_role"], "recommend": "least_privilege_role",
-   "control": "Least-privilege workload identity", "mitigation": "Give {name} its own role with only the permissions it needs, and block the node metadata service", "effort": "medium",
-   "refs": ["CWE-250", "CWE-269", "T1078.004", "T1552.005"],
-   "checks": {"kubernetes": ["k8s-concepts-security-service-accounts:kubernetes-grant-permissions-to-a-serviceaccount"]}},
-  {"id": "escape", "on": "element", "where": {"class": ["compute"], "component_types": ["container_platform"]}, "stride": "E", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "A compromised container of {name} takes over its node",
-   "property": "pod_security", "ok": ["restricted"], "recommend": "restricted",
-   "control": "Restricted pod security", "mitigation": "Enforce the Restricted Pod Security Standard for {name}", "effort": "medium",
-   "refs": ["CWE-250", "CAPEC-233", "T1611"],
-   "checks": {"kubernetes": ["k8s-concepts-security-pod-security-standards:kubernetes-restricted", "k8s-concepts-security-pod-security-admission:kubernetes-pod-security-admission-labels-for-namespaces"]}},
-  {"id": "image", "on": "element", "where": {"class": ["compute"]}, "stride": "T", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "{name} runs a tampered or vulnerable image",
-   "property": "image_assurance", "ok": ["signed_and_scanned"], "recommend": "signed_and_scanned",
-   "control": "Signed and scanned images", "mitigation": "Scan and sign images for {name}, and admit only signed ones", "effort": "medium",
-   "refs": ["CWE-494", "CWE-1395", "T1525"],
-   "checks": {"kubernetes": ["k8s-concepts-security-security-checklist:kubernetes-images"]}},
-
-  {"id": "at-rest", "on": "element", "where": {"class": ["data_store", "integration"]}, "stride": "I", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Data in {name} can be read from storage, snapshots or backups",
-   "property": "encryption_at_rest", "ok": ["provider_key", "customer_key"], "recommend": "customer_key",
-   "control": "Encryption at rest", "mitigation": "Encrypt {name} at rest, preferably with a key you control", "effort": "low",
-   "refs": ["CWE-311", "T1530"], "checks": {"aws:rds": ["RDS.3", "RDS.4"], "aws:sqs": ["SQS.1"]}},
-  {"id": "public-store", "on": "element", "where": {"class": ["data_store"]}, "stride": "IT", "severity": 4,
-   "title": "{name} can be reached from the internet",
-   "property": "public_access", "ok": ["no"], "recommend": "no", "context_by_value": {"yes": {"exposure": "internet", "authn": "single"}},
-   "control": "No public access", "mitigation": "Remove public access from {name} and keep it in private subnets", "effort": "low",
-   "refs": ["CWE-668", "CWE-284", "T1190"], "checks": {"aws:rds": ["RDS.2", "RDS.46", "RDS.1"]}},
-  {"id": "data-loss", "data_sensitive": false, "on": "element", "where": {"class": ["data_store"]}, "stride": "D", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Data in {name} is destroyed or encrypted and cannot be restored",
-   "property": "backup", "ok": ["tested"], "recommend": "tested",
-   "control": "Tested backups", "mitigation": "Back up {name}, protect the backups from deletion and test restores", "effort": "medium",
-   "refs": ["T1485", "T1486", "T1490"], "checks": {"aws:rds": ["RDS.11", "RDS.8"]}},
-  {"id": "store-audit", "data_sensitive": false, "on": "element", "where": {"class": ["data_store"]}, "stride": "R", "severity": 2, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Reads and changes in {name} leave no trace",
-   "property": "access_logging", "ok": ["enabled"], "recommend": "enabled",
-   "control": "Access logging", "mitigation": "Log access to {name} and send the logs to central monitoring", "effort": "low",
-   "refs": ["CWE-778"], "checks": {"aws:rds": ["RDS.9", "RDS.36"]}},
-
-  {"id": "queue-access", "on": "element", "where": {"class": ["integration"]}, "stride": "STI", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Identities that should not can send to or read from {name}",
-   "property": "access_policy", "ok": ["least_privilege"], "recommend": "least_privilege", "context_by_value": {"public": {"exposure": "internet", "authn": "none"}},
-   "control": "Least-privilege access policy", "mitigation": "Allow only the named producer and consumer roles on {name}", "effort": "low",
-   "refs": ["CWE-732", "T1078.004"], "checks": {"aws:sqs": ["SQS.3"]}},
-  {"id": "queue-block", "data_sensitive": false, "on": "element", "where": {"class": ["integration"]}, "stride": "D", "severity": 2, "context": {"exposure": "internal", "authn": "single"},
-   "title": "A bad message keeps being retried and blocks processing on {name}",
-   "property": "dead_letter_queue", "ok": ["configured"], "recommend": "configured",
-   "control": "Dead-letter queue", "mitigation": "Configure a dead-letter queue for {name} and alert on it", "effort": "low",
-   "refs": ["CWE-400"], "checks": {}},
-
-  {"id": "edge-attacks", "on": "element", "where": {"class": ["network"], "component_types": ["load_balancer"], "exposed": true}, "stride": "TI", "severity": 2, "context": {"authn": "single"},
-   "title": "Web attacks reach the application through {name} unfiltered",
-   "property": "waf_mode", "ok": ["block"], "recommend": "block",
-   "control": "Web application firewall", "mitigation": "Run the firewall on {name} in blocking mode with managed rule sets", "effort": "low",
-   "refs": ["CAPEC-242", "T1190"], "checks": {"aws:alb": ["WAF.10", "WAF.12"]}},
-  {"id": "edge-tls", "on": "element", "where": {"class": ["network"], "component_types": ["load_balancer"]}, "stride": "I", "severity": 2, "context": {"authn": "single"},
-   "title": "Clients of {name} can be pushed to weak TLS",
-   "property": "tls_policy", "ok": ["modern"], "recommend": "modern",
-   "control": "Modern TLS policy", "mitigation": "Use a current TLS security policy on {name}", "effort": "low",
-   "refs": ["CWE-326", "CAPEC-620"], "checks": {"aws:alb": ["ELB.17", "ELB.18"]}},
-  {"id": "edge-logs", "data_sensitive": false, "on": "element", "where": {"class": ["network"], "component_types": ["load_balancer"]}, "stride": "R", "severity": 1, "context": {"authn": "single"},
-   "title": "Requests through {name} are not recorded",
-   "property": "access_logging", "ok": ["enabled"], "recommend": "enabled",
-   "control": "Access logs", "mitigation": "Enable access logs on {name}", "effort": "low",
-   "refs": ["CWE-778"], "checks": {"aws:alb": ["ELB.5"]}},
-  {"id": "endpoint-exfil", "on": "element", "where": {"class": ["network"], "component_types": ["private_endpoint"]}, "stride": "I", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "{name} can be used to send data to another account",
-   "property": "endpoint_policy", "ok": ["restricted"], "recommend": "restricted",
-   "control": "Restricted endpoint policy", "mitigation": "Limit the policy on {name} to your own resources and roles", "effort": "low",
-   "refs": ["T1537"], "checks": {}},
-
-  {"id": "log-read", "on": "element", "where": {"class": ["security_service"], "component_types": ["logging_monitoring"]}, "stride": "I", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Sensitive data in {name} can be read by too many people",
-   "property": "log_access", "ok": ["restricted"], "recommend": "restricted",
-   "control": "Restricted log access", "mitigation": "Restrict who reads logs in {name} and keep secrets and personal data out of them", "effort": "low",
-   "refs": ["CWE-532"], "checks": {}},
-  {"id": "log-tamper", "data_sensitive": false, "on": "element", "where": {"class": ["security_service"], "component_types": ["logging_monitoring"]}, "stride": "RT", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "An attacker can delete or change the evidence in {name}",
-   "property": "log_protection", "ok": ["protected"], "recommend": "protected",
-   "control": "Protected log retention", "mitigation": "Set retention for {name} and forward copies to storage that workloads cannot delete", "effort": "medium",
-   "refs": ["CAPEC-268", "T1685.002", "T1070"], "checks": {}},
-
-  {"id": "cluster-api", "on": "boundary", "where": {"type": ["cluster"]}, "stride": "E", "severity": 3,
-   "title": "The Kubernetes API of {name} can be attacked from the internet",
-   "property": "api_endpoint", "ok": ["private"], "recommend": "private", "context_by_value": {"public": {"exposure": "internet", "authn": "single"}},
-   "control": "Private API endpoint", "mitigation": "Make the API endpoint of {name} private", "effort": "medium",
-   "refs": ["CWE-668", "T1133"], "checks": {"aws:eks": ["EKS.1"]}},
-  {"id": "cluster-admin", "on": "boundary", "where": {"type": ["cluster"]}, "stride": "SE", "severity": 4, "context": {"exposure": "partner", "authn": "single", "privilege": "admin"},
-   "title": "A stolen or shared administrator credential gives control of {name}",
-   "property": "admin_access", "ok": ["named_with_mfa"], "recommend": "named_with_mfa",
-   "control": "Named administrators with MFA", "mitigation": "Use named, short-lived administrator access with MFA for {name}", "effort": "medium",
-   "refs": ["CWE-308", "CAPEC-560", "T1078.004"], "checks": {"kubernetes": ["k8s-concepts-security-rbac-good-practices:kubernetes-least-privilege"]}},
-  {"id": "cluster-audit", "data_sensitive": false, "on": "boundary", "where": {"type": ["cluster"]}, "stride": "R", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Administrative actions on {name} are not recorded",
-   "property": "audit_logging", "ok": ["enabled"], "recommend": "enabled",
-   "control": "Cluster audit logs", "mitigation": "Enable audit logging for {name}", "effort": "low",
-   "refs": ["CWE-778"], "checks": {"aws:eks": ["EKS.8"]}},
-  {"id": "cluster-secrets", "on": "boundary", "where": {"type": ["cluster"]}, "stride": "I", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Kubernetes secrets of {name} can be read from the control plane store",
-   "property": "secrets_encryption", "ok": ["enabled"], "recommend": "enabled",
-   "control": "Secrets envelope encryption", "mitigation": "Encrypt Kubernetes secrets in {name} with a managed key", "effort": "low",
-   "refs": ["CWE-312"], "checks": {"kubernetes": ["k8s-concepts-security-secrets-good-practices:kubernetes-configure-encryption-at-rest"]}},
-  {"id": "cluster-version", "on": "boundary", "where": {"type": ["cluster"]}, "stride": "E", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Known vulnerabilities in {name} can be exploited",
-   "property": "version_support", "ok": ["supported"], "recommend": "supported",
-   "control": "Supported, patched version", "mitigation": "Keep {name} and its nodes on a supported version", "effort": "medium",
-   "refs": ["CWE-1104"], "checks": {"aws:eks": ["EKS.2", "EKS.9"]}},
-  {"id": "lateral", "on": "boundary", "where": {"type": ["namespace"]}, "stride": "EI", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "A compromised pod in {name} can reach every other pod",
-   "property": "network_policy", "ok": ["default_deny"], "recommend": "default_deny",
-   "control": "Default-deny network policy", "mitigation": "Deny traffic by default in {name} and allow only the drawn flows", "effort": "medium",
-   "refs": ["CWE-284", "T1046", "T1613"],
-   "checks": {"kubernetes": ["k8s-concepts-security-application-security-checklist:kubernetes-network-policies", "k8s-concepts-security-security-checklist:kubernetes-network-security"]}},
-  {"id": "account-takeover", "on": "boundary", "where": {"type": ["account"]}, "stride": "SE", "severity": 4, "context": {"exposure": "internet", "authn": "single", "privilege": "admin", "blast_radius": "account"},
-   "title": "An administrator sign-in to {name} can be taken over",
-   "property": "admin_mfa", "ok": ["enforced"], "recommend": "enforced",
-   "control": "MFA for administrators", "mitigation": "Enforce MFA for every administrator of {name} and remove root access keys", "effort": "low",
-   "refs": ["CWE-308", "T1078.004", "T1110"], "checks": {"aws:account": ["IAM.6", "IAM.5", "IAM.4"]}},
-  {"id": "account-audit", "data_sensitive": false, "on": "boundary", "where": {"type": ["account"]}, "stride": "R", "severity": 3, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Changes to resources in {name} are not recorded",
-   "property": "audit_trail", "ok": ["enabled"], "recommend": "enabled",
-   "control": "Account audit trail", "mitigation": "Enable a multi-region audit trail for {name} with log file validation", "effort": "low",
-   "refs": ["CWE-778", "T1685.002"], "checks": {"aws:account": ["CloudTrail.1", "CloudTrail.4"]}},
-  {"id": "network-audit", "data_sensitive": false, "on": "boundary", "where": {"type": ["vpc"]}, "stride": "R", "severity": 2, "context": {"exposure": "internal", "authn": "single"},
-   "title": "Network traffic in {name} cannot be investigated",
-   "property": "flow_logs", "ok": ["enabled"], "recommend": "enabled",
-   "control": "Flow logs", "mitigation": "Enable flow logs for {name}", "effort": "low",
-   "refs": ["CWE-778"], "checks": {"aws:ec2": ["EC2.6"]}}
+ {
+  "id": "spoof-external",
+  "on": "call",
+  "stride": "S",
+  "severity": 4,
+  "title": "{origin} can be impersonated when calling {target}",
+  "property": "authentication",
+  "ok": [
+   "token",
+   "mutual_tls",
+   "cloud_iam",
+   "sso_mfa"
+  ],
+  "recommend": "token",
+  "control": "Caller authentication",
+  "mitigation": "Authenticate {origin} on {target} with short-lived tokens or client certificates",
+  "effort": "medium",
+  "refs": [
+   "CWE-287",
+   "CWE-306",
+   "CAPEC-151",
+   "T1078"
+  ],
+  "checks": {},
+  "weaker": [
+   "token"
+  ],
+  "grants": "access",
+  "where": {
+   "origin": "external"
+  }
+ },
+ {
+  "id": "spoof-service",
+  "on": "call",
+  "stride": "S",
+  "severity": 3,
+  "title": "Another workload can impersonate {origin} when calling {target}",
+  "property": "authentication",
+  "ok": [
+   "token",
+   "mutual_tls",
+   "cloud_iam",
+   "sso_mfa"
+  ],
+  "recommend": "cloud_iam",
+  "control": "Service authentication",
+  "mitigation": "Authenticate {origin} on {target} with a workload identity, not a shared secret",
+  "effort": "medium",
+  "refs": [
+   "CWE-287",
+   "CAPEC-151",
+   "CAPEC-560",
+   "T1078"
+  ],
+  "checks": {
+   "aws:rds": [
+    "RDS.10"
+   ],
+   "aws:sqs": [
+    "SQS.3"
+   ]
+  },
+  "weaker": [
+   "token"
+  ],
+  "grants": "access",
+  "compensating": [
+   {
+    "on": "target",
+    "property": "network_restriction",
+    "ok": [
+     "callers_only"
+    ],
+    "strength": "partial",
+    "label": "Only the drawn callers can reach it"
+   }
+  ],
+  "where": {
+   "origin": "internal"
+  }
+ },
+ {
+  "id": "authorisation",
+  "on": "call",
+  "stride": "EI",
+  "severity": 3,
+  "title": "{origin} can reach data or actions on {target} that it should not",
+  "property": "authorisation",
+  "ok": [
+   "fine_grained"
+  ],
+  "recommend": "fine_grained",
+  "control": "Fine-grained authorisation",
+  "mitigation": "Enforce least privilege for {origin} on {target}, per object or tenant",
+  "effort": "medium",
+  "refs": [
+   "CWE-862",
+   "CWE-639",
+   "CAPEC-1"
+  ],
+  "checks": {},
+  "grants": "access",
+  "caller": "authenticated"
+ },
+ {
+  "id": "stale-credential",
+  "on": "call",
+  "stride": "S",
+  "severity": 2,
+  "title": "A stolen credential of {origin} keeps working on {target}",
+  "property": "credential_lifetime",
+  "ok": [
+   "short_lived"
+  ],
+  "recommend": "short_lived",
+  "control": "Short-lived credentials",
+  "mitigation": "Make the credentials {origin} uses on {target} short-lived and rotate them",
+  "effort": "medium",
+  "refs": [
+   "CWE-324",
+   "CWE-798",
+   "T1078"
+  ],
+  "checks": {},
+  "caller": "authenticated"
+ },
+ {
+  "id": "transit",
+  "on": "hop",
+  "stride": "TI",
+  "severity": 3,
+  "title": "Data from {source} to {target} can be read or changed in transit",
+  "property": "encryption_in_transit",
+  "ok": [
+   "tls",
+   "mutual_tls",
+   "vpn"
+  ],
+  "recommend": "tls",
+  "control": "Encryption in transit",
+  "mitigation": "Require TLS between {source} and {target}",
+  "effort": "low",
+  "refs": [
+   "CWE-319",
+   "CAPEC-157",
+   "CAPEC-94",
+   "T1040"
+  ],
+  "checks": {
+   "aws:alb": [
+    "ELB.1",
+    "ELB.18"
+   ]
+  },
+  "context": {
+   "authn": "single"
+  },
+  "compensating": [
+   {
+    "on": "via",
+    "component_type": "private_endpoint",
+    "strength": "partial",
+    "label": "Traffic stays on the provider's private network"
+   }
+  ]
+ },
+ {
+  "id": "injection",
+  "on": "element",
+  "stride": "TE",
+  "severity": 4,
+  "title": "Malicious input is executed by {name}",
+  "property": "input_validation",
+  "ok": [
+   "enforced"
+  ],
+  "recommend": "enforced",
+  "control": "Input validation",
+  "mitigation": "Validate every input to {name} against a schema and use parameterised queries",
+  "effort": "medium",
+  "refs": [
+   "CWE-20",
+   "CWE-89",
+   "CAPEC-66",
+   "CAPEC-153",
+   "T1190"
+  ],
+  "checks": {
+   "aws:alb": [
+    "WAF.10",
+    "ELB.4",
+    "ELB.12"
+   ]
+  },
+  "weaker": [
+   "enforced"
+  ],
+  "grants": "control",
+  "compensating": [
+   {
+    "on": "via",
+    "property": "waf_mode",
+    "ok": [
+     "block"
+    ],
+    "strength": "partial",
+    "label": "Web application firewall in blocking mode"
+   }
+  ],
+  "where": {
+   "class": [
+    "compute"
+   ],
+   "receives_data": true
+  }
+ },
+ {
+  "id": "flood",
+  "on": "element",
+  "stride": "D",
+  "severity": 2,
+  "title": "{name} can be flooded until it stops serving requests",
+  "property": "rate_limiting",
+  "ok": [
+   "enforced"
+  ],
+  "recommend": "enforced",
+  "control": "Rate limiting",
+  "mitigation": "Rate limit and set quotas for requests to {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-770",
+   "CAPEC-125",
+   "T1499"
+  ],
+  "checks": {},
+  "weaker": [
+   "enforced"
+  ],
+  "data": "availability",
+  "compensating": [
+   {
+    "on": "via",
+    "property": "waf_mode",
+    "ok": [
+     "block"
+    ],
+    "strength": "partial",
+    "label": "Web application firewall in blocking mode"
+   }
+  ],
+  "where": {
+   "class": [
+    "compute"
+   ],
+   "exposed": true
+  }
+ },
+ {
+  "id": "repudiation",
+  "on": "element",
+  "stride": "R",
+  "severity": 2,
+  "title": "Actions on {name} cannot be traced to who did them",
+  "property": "security_logging",
+  "ok": [
+   "security_events"
+  ],
+  "recommend": "security_events",
+  "control": "Security event logging",
+  "mitigation": "Log authentication, authorisation and business actions in {name} with the caller's identity",
+  "effort": "medium",
+  "refs": [
+   "CWE-778",
+   "CWE-223"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-security-checklist:kubernetes-logs-and-auditing"
+   ]
+  },
+  "data": "none",
+  "context": {
+   "authn": "single"
+  },
+  "compensating": [
+   {
+    "on": "logs_to",
+    "strength": "partial",
+    "label": "Application logs are collected centrally"
+   }
+  ],
+  "where": {
+   "class": [
+    "compute"
+   ]
+  }
+ },
+ {
+  "id": "replay",
+  "on": "element",
+  "stride": "TD",
+  "severity": 3,
+  "title": "A replayed or forged message makes {name} repeat an action",
+  "property": "replay_protection",
+  "ok": [
+   "idempotent"
+  ],
+  "recommend": "idempotent",
+  "control": "Replay protection",
+  "mitigation": "Give every message an id and make {name} process each one only once",
+  "effort": "medium",
+  "refs": [
+   "CWE-294",
+   "CAPEC-60"
+  ],
+  "checks": {},
+  "foothold": true,
+  "where": {
+   "class": [
+    "compute"
+   ],
+   "consumes": true
+  }
+ },
+ {
+  "id": "tenant",
+  "on": "element",
+  "stride": "IE",
+  "severity": 4,
+  "title": "One tenant can reach another tenant's data through {name}",
+  "property": "tenant_isolation",
+  "ok": [
+   "enforced"
+  ],
+  "recommend": "enforced",
+  "control": "Tenant isolation",
+  "mitigation": "Enforce the tenant in every query of {name} and test it",
+  "effort": "high",
+  "refs": [
+   "CWE-639",
+   "CWE-284"
+  ],
+  "checks": {},
+  "grants": "access",
+  "where": {
+   "class": [
+    "compute"
+   ]
+  }
+ },
+ {
+  "id": "secrets",
+  "on": "element",
+  "stride": "I",
+  "severity": 4,
+  "title": "Passwords and keys used by {name} can be stolen",
+  "property": "secrets_handling",
+  "ok": [
+   "secrets_manager",
+   "no_secrets"
+  ],
+  "recommend": "secrets_manager",
+  "control": "Managed secrets",
+  "mitigation": "Keep secrets for {name} in a secrets manager and rotate them",
+  "effort": "medium",
+  "refs": [
+   "CWE-798",
+   "CWE-522",
+   "CAPEC-37",
+   "T1552.001"
+  ],
+  "checks": {
+   "aws:eks": [
+    "SecretsManager.1"
+   ],
+   "kubernetes": [
+    "k8s-concepts-security-secrets-good-practices:kubernetes-configure-access-to-external-secrets"
+   ]
+  },
+  "foothold": true,
+  "where": {
+   "class": [
+    "compute"
+   ]
+  },
+  "grants": "secret"
+ },
+ {
+  "id": "overprivileged",
+  "on": "element",
+  "stride": "E",
+  "severity": 4,
+  "title": "A compromised {name} can do far more in the cloud account than its job needs",
+  "property": "workload_identity",
+  "ok": [
+   "least_privilege_role"
+  ],
+  "recommend": "least_privilege_role",
+  "control": "Least-privilege workload identity",
+  "mitigation": "Give {name} its own role with only the permissions it needs",
+  "effort": "medium",
+  "refs": [
+   "CWE-250",
+   "CWE-269",
+   "T1078.004",
+   "T1552.005"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-service-accounts:kubernetes-grant-permissions-to-a-serviceaccount"
+   ],
+   "aws:eks": [
+    "IAM.1",
+    "IAM.21"
+   ]
+  },
+  "foothold": true,
+  "context": {
+   "blast_radius": "account"
+  },
+  "where": {
+   "class": [
+    "compute"
+   ]
+  },
+  "grants": "cloud"
+ },
+ {
+  "id": "escape",
+  "on": "element",
+  "stride": "E",
+  "severity": 3,
+  "title": "A compromised container of {name} takes over its node",
+  "property": "pod_security",
+  "ok": [
+   "restricted"
+  ],
+  "recommend": "restricted",
+  "control": "Restricted pod security",
+  "mitigation": "Enforce the Restricted Pod Security Standard for {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-250",
+   "CAPEC-233",
+   "T1611"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-pod-security-standards:kubernetes-restricted",
+    "k8s-concepts-security-pod-security-admission:kubernetes-pod-security-admission-labels-for-namespaces"
+   ]
+  },
+  "foothold": true,
+  "where": {
+   "class": [
+    "compute"
+   ],
+   "component_types": [
+    "container_platform"
+   ]
+  }
+ },
+ {
+  "id": "image",
+  "on": "element",
+  "stride": "T",
+  "severity": 3,
+  "title": "{name} runs a tampered or vulnerable image",
+  "property": "image_assurance",
+  "ok": [
+   "signed_and_scanned"
+  ],
+  "recommend": "signed_and_scanned",
+  "control": "Signed and scanned images",
+  "mitigation": "Scan and sign images for {name}, and admit only signed ones",
+  "effort": "medium",
+  "refs": [
+   "CWE-494",
+   "CWE-1395",
+   "T1525",
+   "T1195"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-security-checklist:kubernetes-images"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "grants": "supply",
+  "where": {
+   "class": [
+    "compute"
+   ]
+  }
+ },
+ {
+  "id": "at-rest",
+  "on": "element",
+  "stride": "I",
+  "severity": 3,
+  "title": "Data in {name} can be read from storage, snapshots or backups",
+  "property": "encryption_at_rest",
+  "ok": [
+   "provider_key",
+   "customer_key"
+  ],
+  "recommend": "customer_key",
+  "control": "Encryption at rest",
+  "mitigation": "Encrypt {name} at rest, preferably with a key you control",
+  "effort": "low",
+  "refs": [
+   "CWE-311",
+   "T1530"
+  ],
+  "checks": {
+   "aws:rds": [
+    "RDS.3",
+    "RDS.4"
+   ],
+   "aws:sqs": [
+    "SQS.1"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "data_store",
+    "integration"
+   ]
+  }
+ },
+ {
+  "id": "public-store",
+  "on": "element",
+  "stride": "IT",
+  "severity": 4,
+  "title": "{name} can be reached from the internet",
+  "property": "public_access",
+  "ok": [
+   "no"
+  ],
+  "recommend": "no",
+  "control": "No public access",
+  "mitigation": "Remove public access from {name} and keep it in private subnets",
+  "effort": "low",
+  "refs": [
+   "CWE-668",
+   "CWE-284",
+   "T1190"
+  ],
+  "checks": {
+   "aws:rds": [
+    "RDS.2",
+    "RDS.46",
+    "RDS.1"
+   ]
+  },
+  "context_by_value": {
+   "yes": {
+    "exposure": "internet",
+    "authn": "single"
+   }
+  },
+  "grants": "access",
+  "where": {
+   "class": [
+    "data_store"
+   ]
+  }
+ },
+ {
+  "id": "isolation",
+  "on": "element",
+  "stride": "IT",
+  "severity": 3,
+  "title": "A foothold anywhere in the network can connect to {name}",
+  "property": "network_restriction",
+  "ok": [
+   "callers_only"
+  ],
+  "recommend": "callers_only",
+  "control": "Network isolation",
+  "mitigation": "Allow only the drawn callers to connect to {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-923",
+   "CWE-668",
+   "T1046"
+  ],
+  "checks": {
+   "aws:rds": [
+    "EC2.18",
+    "RDS.46"
+   ]
+  },
+  "foothold": true,
+  "where": {
+   "class": [
+    "data_store"
+   ]
+  },
+  "grants": "network"
+ },
+ {
+  "id": "db-admin",
+  "on": "element",
+  "stride": "TI",
+  "severity": 4,
+  "title": "A stolen administrator account reads or changes everything in {name}",
+  "property": "admin_access",
+  "ok": [
+   "named_audited"
+  ],
+  "recommend": "named_audited",
+  "control": "Controlled administrator access",
+  "mitigation": "Use named, time-bound, audited administrator access to {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-308",
+   "T1078.004",
+   "T1213"
+  ],
+  "checks": {
+   "aws:rds": [
+    "RDS.24",
+    "RDS.25"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single",
+   "privilege": "admin"
+  },
+  "grants": "admin_store",
+  "where": {
+   "class": [
+    "data_store"
+   ]
+  }
+ },
+ {
+  "id": "data-loss",
+  "on": "element",
+  "stride": "D",
+  "severity": 3,
+  "title": "Data in {name} is destroyed or encrypted and cannot be restored",
+  "property": "backup",
+  "ok": [
+   "tested"
+  ],
+  "recommend": "tested",
+  "control": "Tested backups",
+  "mitigation": "Back up {name}, protect the backups and test restores",
+  "effort": "medium",
+  "refs": [
+   "T1485",
+   "T1486",
+   "T1490"
+  ],
+  "checks": {
+   "aws:rds": [
+    "RDS.11",
+    "RDS.50"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "data": "availability",
+  "compensating": [
+   {
+    "on": "self",
+    "property": "deletion_protection",
+    "ok": [
+     "enabled"
+    ],
+    "strength": "partial",
+    "label": "Deletion protection"
+   }
+  ],
+  "where": {
+   "class": [
+    "data_store"
+   ]
+  }
+ },
+ {
+  "id": "integrity",
+  "on": "element",
+  "stride": "TR",
+  "severity": 3,
+  "title": "Records in {name} can be altered without anyone noticing",
+  "property": "change_tracking",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Change tracking",
+  "mitigation": "Keep an audit history of changes in {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-353",
+   "CWE-778"
+  ],
+  "checks": {
+   "aws:rds": [
+    "RDS.9"
+   ]
+  },
+  "foothold": true,
+  "where": {
+   "class": [
+    "data_store"
+   ]
+  }
+ },
+ {
+  "id": "store-audit",
+  "on": "element",
+  "stride": "R",
+  "severity": 2,
+  "title": "Reads of {name} leave no trace",
+  "property": "access_logging",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Access logging",
+  "mitigation": "Log access to {name} and send the logs to central monitoring",
+  "effort": "low",
+  "refs": [
+   "CWE-778"
+  ],
+  "checks": {
+   "aws:rds": [
+    "RDS.9",
+    "RDS.36"
+   ]
+  },
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "class": [
+    "data_store"
+   ]
+  }
+ },
+ {
+  "id": "queue-access",
+  "on": "element",
+  "stride": "STI",
+  "severity": 3,
+  "title": "Identities that should not can send to or read from {name}",
+  "property": "access_policy",
+  "ok": [
+   "least_privilege"
+  ],
+  "recommend": "least_privilege",
+  "control": "Least-privilege access policy",
+  "mitigation": "Allow only the named producer and consumer roles on {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-732",
+   "T1078.004"
+  ],
+  "checks": {
+   "aws:sqs": [
+    "SQS.3"
+   ]
+  },
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "context_by_value": {
+   "public": {
+    "exposure": "internet",
+    "authn": "none"
+   }
+  },
+  "grants": "access",
+  "where": {
+   "class": [
+    "integration"
+   ]
+  }
+ },
+ {
+  "id": "queue-block",
+  "on": "element",
+  "stride": "D",
+  "severity": 2,
+  "title": "A bad message keeps being retried and blocks processing on {name}",
+  "property": "dead_letter_queue",
+  "ok": [
+   "configured"
+  ],
+  "recommend": "configured",
+  "control": "Dead-letter queue",
+  "mitigation": "Configure a dead-letter queue for {name} and alert on it",
+  "effort": "low",
+  "refs": [
+   "CWE-400"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "data": "availability",
+  "where": {
+   "class": [
+    "integration"
+   ]
+  }
+ },
+ {
+  "id": "quota",
+  "on": "element",
+  "stride": "D",
+  "severity": 2,
+  "title": "A flood of messages exhausts {name} or runs up its cost",
+  "property": "quota",
+  "ok": [
+   "enforced"
+  ],
+  "recommend": "enforced",
+  "control": "Volume limits",
+  "mitigation": "Set limits and alarms on the volume {name} accepts",
+  "effort": "low",
+  "refs": [
+   "CWE-770",
+   "T1496"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "data": "availability",
+  "where": {
+   "class": [
+    "integration"
+   ]
+  }
+ },
+ {
+  "id": "edge-tls",
+  "on": "element",
+  "stride": "I",
+  "severity": 2,
+  "title": "Clients of {name} can be pushed to weak TLS",
+  "property": "tls_policy",
+  "ok": [
+   "modern"
+  ],
+  "recommend": "modern",
+  "control": "Modern TLS policy",
+  "mitigation": "Use a current TLS security policy on {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-326",
+   "CAPEC-620"
+  ],
+  "checks": {
+   "aws:alb": [
+    "ELB.17",
+    "ELB.18"
+   ]
+  },
+  "context": {
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "network"
+   ],
+   "component_types": [
+    "load_balancer"
+   ]
+  }
+ },
+ {
+  "id": "edge-logs",
+  "on": "element",
+  "stride": "R",
+  "severity": 1,
+  "title": "Requests through {name} are not recorded",
+  "property": "access_logging",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Access logs",
+  "mitigation": "Enable access logs on {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-778"
+  ],
+  "checks": {
+   "aws:alb": [
+    "ELB.5"
+   ]
+  },
+  "context": {
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "class": [
+    "network"
+   ],
+   "component_types": [
+    "load_balancer"
+   ]
+  }
+ },
+ {
+  "id": "endpoint-exfil",
+  "on": "element",
+  "stride": "I",
+  "severity": 3,
+  "title": "{name} can be used to send data to another account",
+  "property": "endpoint_policy",
+  "ok": [
+   "restricted"
+  ],
+  "recommend": "restricted",
+  "control": "Restricted endpoint policy",
+  "mitigation": "Limit the policy on {name} to your own resources and roles",
+  "effort": "low",
+  "refs": [
+   "T1537"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "network"
+   ],
+   "component_types": [
+    "private_endpoint"
+   ]
+  }
+ },
+ {
+  "id": "vpn-auth",
+  "on": "element",
+  "stride": "S",
+  "severity": 3,
+  "title": "Someone else can set up the tunnel of {name}",
+  "property": "vpn_authentication",
+  "ok": [
+   "certificate"
+  ],
+  "recommend": "certificate",
+  "control": "Certificate authentication",
+  "mitigation": "Authenticate both ends of {name} with certificates",
+  "effort": "medium",
+  "refs": [
+   "CWE-798",
+   "T1199"
+  ],
+  "checks": {
+   "aws:ec2": [
+    "EC2.20"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "network"
+   ],
+   "component_types": [
+    "vpn"
+   ]
+  }
+ },
+ {
+  "id": "firewall-rules",
+  "on": "element",
+  "stride": "TI",
+  "severity": 3,
+  "title": "Traffic that should be blocked passes {name}",
+  "property": "ruleset",
+  "ok": [
+   "least_privilege"
+  ],
+  "recommend": "least_privilege",
+  "control": "Restrictive rules",
+  "mitigation": "Allow only required traffic through {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-284",
+   "T1046"
+  ],
+  "checks": {
+   "aws:ec2": [
+    "EC2.18",
+    "EC2.21"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "network"
+   ],
+   "component_types": [
+    "firewall"
+   ]
+  }
+ },
+ {
+  "id": "log-read",
+  "on": "element",
+  "stride": "I",
+  "severity": 3,
+  "title": "Sensitive data in {name} can be read by too many people",
+  "property": "log_access",
+  "ok": [
+   "restricted"
+  ],
+  "recommend": "restricted",
+  "control": "Restricted log access",
+  "mitigation": "Restrict who reads logs in {name} and keep secrets and personal data out of them",
+  "effort": "low",
+  "refs": [
+   "CWE-532"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "security_service"
+   ],
+   "component_types": [
+    "logging_monitoring"
+   ]
+  }
+ },
+ {
+  "id": "log-tamper",
+  "on": "element",
+  "stride": "RT",
+  "severity": 3,
+  "title": "An attacker can delete or change the evidence in {name}",
+  "property": "log_protection",
+  "ok": [
+   "protected"
+  ],
+  "recommend": "protected",
+  "control": "Protected log retention",
+  "mitigation": "Set retention for {name} and keep copies workloads cannot delete",
+  "effort": "medium",
+  "refs": [
+   "CAPEC-268",
+   "T1685.002",
+   "T1070"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "class": [
+    "security_service"
+   ],
+   "component_types": [
+    "logging_monitoring"
+   ]
+  }
+ },
+ {
+  "id": "alerting",
+  "on": "element",
+  "stride": "R",
+  "severity": 3,
+  "title": "Attacks go unnoticed because {name} alerts nobody",
+  "property": "alerting",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Security alerting",
+  "mitigation": "Alert a named team on security events in {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-778",
+   "CWE-223"
+  ],
+  "checks": {
+   "aws:cloudwatch": [
+    "CloudTrail.5"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "class": [
+    "security_service"
+   ],
+   "component_types": [
+    "logging_monitoring"
+   ]
+  }
+ },
+ {
+  "id": "key-access",
+  "on": "element",
+  "stride": "IE",
+  "severity": 4,
+  "title": "Too many identities can read secrets or use keys in {name}",
+  "property": "key_access",
+  "ok": [
+   "restricted"
+  ],
+  "recommend": "restricted",
+  "control": "Restricted key access",
+  "mitigation": "Give each identity access only to its own secrets and keys in {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-732",
+   "T1555.006"
+  ],
+  "checks": {
+   "aws:kms": [
+    "KMS.1",
+    "KMS.2"
+   ],
+   "aws:secretsmanager": [
+    "SecretsManager.1"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single",
+   "privilege": "admin"
+  },
+  "where": {
+   "class": [
+    "security_service"
+   ],
+   "component_types": [
+    "secrets_keys"
+   ]
+  },
+  "grants": "secret_store"
+ },
+ {
+  "id": "idp-mfa",
+  "on": "element",
+  "stride": "S",
+  "severity": 4,
+  "title": "Accounts in {name} can be taken over with a password alone",
+  "property": "mfa",
+  "ok": [
+   "enforced"
+  ],
+  "recommend": "enforced",
+  "control": "Multi-factor authentication",
+  "mitigation": "Enforce MFA for every user of {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-308",
+   "T1110",
+   "T1566"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "internet",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "security_service"
+   ],
+   "component_types": [
+    "identity"
+   ]
+  },
+  "grants": "user"
+ },
+ {
+  "id": "identity-privilege",
+  "on": "element",
+  "stride": "E",
+  "severity": 3,
+  "title": "Whoever takes {name} gets far more than its job needs",
+  "property": "privilege",
+  "ok": [
+   "least_privilege"
+  ],
+  "recommend": "least_privilege",
+  "control": "Least-privilege identity",
+  "mitigation": "Reduce {name} to the permissions it needs",
+  "effort": "medium",
+  "refs": [
+   "CWE-269",
+   "T1098"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "identity"
+   ]
+  }
+ },
+ {
+  "id": "identity-credential",
+  "on": "element",
+  "stride": "S",
+  "severity": 3,
+  "title": "The credential of {name} is stolen and reused",
+  "property": "credential_type",
+  "ok": [
+   "short_lived"
+  ],
+  "recommend": "short_lived",
+  "control": "Short-lived credentials",
+  "mitigation": "Replace long-lived keys of {name} with short-lived credentials",
+  "effort": "medium",
+  "refs": [
+   "CWE-798",
+   "T1078"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "identity"
+   ]
+  }
+ },
+ {
+  "id": "account-takeover-user",
+  "on": "element",
+  "stride": "S",
+  "severity": 3,
+  "title": "An account of {name} is taken over by phishing or password reuse",
+  "property": "credential_strength",
+  "ok": [
+   "phishing_resistant",
+   "password_mfa"
+  ],
+  "recommend": "phishing_resistant",
+  "control": "Strong user authentication",
+  "mitigation": "Require phishing-resistant sign-in for {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-308",
+   "CAPEC-600",
+   "CAPEC-98",
+   "T1110.004"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "internet",
+   "authn": "single"
+  },
+  "weaker": [
+   "password_mfa"
+  ],
+  "grants": "user",
+  "where": {
+   "class": [
+    "actor"
+   ]
+  }
+ },
+ {
+  "id": "user-repudiation",
+  "on": "element",
+  "stride": "R",
+  "severity": 2,
+  "title": "{name} can later deny having made a request",
+  "property": "transaction_evidence",
+  "ok": [
+   "audit_trail",
+   "signed"
+  ],
+  "recommend": "audit_trail",
+  "control": "Transaction evidence",
+  "mitigation": "Record each request of {name} against their identity",
+  "effort": "medium",
+  "refs": [
+   "CWE-778"
+  ],
+  "checks": {},
+  "context": {
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "class": [
+    "actor"
+   ]
+  }
+ },
+ {
+  "id": "third-party",
+  "on": "element",
+  "stride": "S",
+  "severity": 3,
+  "title": "A compromise of {name} is used against you",
+  "property": "assurance",
+  "ok": [
+   "certified"
+  ],
+  "recommend": "certified",
+  "control": "Supplier assurance",
+  "mitigation": "Get independent assurance for {name} and limit what it may do",
+  "effort": "medium",
+  "refs": [
+   "CWE-1357",
+   "T1199"
+  ],
+  "checks": {},
+  "weaker": [
+   "certified"
+  ],
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "external_system"
+   ]
+  }
+ },
+ {
+  "id": "business-logic",
+  "on": "element",
+  "stride": "TE",
+  "severity": 3,
+  "title": "Valid requests are used to abuse {name}",
+  "property": "abuse_cases",
+  "ok": [
+   "analysed"
+  ],
+  "recommend": "analysed",
+  "control": "Abuse case analysis",
+  "mitigation": "Write down abuse cases for {name} and design against them",
+  "effort": "medium",
+  "refs": [
+   "CWE-841",
+   "CWE-799"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "class": [
+    "process"
+   ]
+  }
+ },
+ {
+  "id": "exposed-subnet",
+  "on": "boundary",
+  "stride": "IE",
+  "severity": 3,
+  "title": "Workloads or data in {name} sit on a route to the internet",
+  "property": "internet_route",
+  "ok": [
+   "no"
+  ],
+  "recommend": "no",
+  "control": "Private subnet",
+  "mitigation": "Move workloads and data in {name} to a subnet without an internet route",
+  "effort": "medium",
+  "refs": [
+   "CWE-668",
+   "T1190"
+  ],
+  "checks": {
+   "aws:ec2": [
+    "EC2.21"
+   ]
+  },
+  "context_by_value": {
+   "yes": {
+    "exposure": "internet",
+    "authn": "single"
+   }
+  },
+  "where": {
+   "type": [
+    "subnet"
+   ]
+  }
+ },
+ {
+  "id": "cluster-api",
+  "on": "boundary",
+  "stride": "E",
+  "severity": 3,
+  "title": "The Kubernetes API of {name} can be attacked from the internet",
+  "property": "api_endpoint",
+  "ok": [
+   "private"
+  ],
+  "recommend": "private",
+  "control": "Private API endpoint",
+  "mitigation": "Make the API endpoint of {name} private",
+  "effort": "medium",
+  "refs": [
+   "CWE-668",
+   "T1133"
+  ],
+  "checks": {
+   "aws:eks": [
+    "EKS.1"
+   ]
+  },
+  "context_by_value": {
+   "public": {
+    "exposure": "internet",
+    "authn": "single"
+   }
+  },
+  "grants": "admin_cluster",
+  "where": {
+   "type": [
+    "cluster"
+   ]
+  }
+ },
+ {
+  "id": "cluster-admin",
+  "on": "boundary",
+  "stride": "SE",
+  "severity": 4,
+  "title": "A stolen or shared administrator credential gives control of {name}",
+  "property": "admin_access",
+  "ok": [
+   "named_with_mfa"
+  ],
+  "recommend": "named_with_mfa",
+  "control": "Named administrators with MFA",
+  "mitigation": "Use named, short-lived administrator access with MFA for {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-308",
+   "CAPEC-560",
+   "T1078.004"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-rbac-good-practices:kubernetes-least-privilege"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single",
+   "privilege": "admin"
+  },
+  "grants": "admin_cluster",
+  "where": {
+   "type": [
+    "cluster"
+   ]
+  }
+ },
+ {
+  "id": "cluster-audit",
+  "on": "boundary",
+  "stride": "R",
+  "severity": 3,
+  "title": "Administrative actions on {name} are not recorded",
+  "property": "audit_logging",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Cluster audit logs",
+  "mitigation": "Enable audit logging for {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-778"
+  ],
+  "checks": {
+   "aws:eks": [
+    "EKS.8"
+   ]
+  },
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "type": [
+    "cluster"
+   ]
+  }
+ },
+ {
+  "id": "cluster-secrets",
+  "on": "boundary",
+  "stride": "I",
+  "severity": 3,
+  "title": "Kubernetes secrets of {name} can be read from the control plane store",
+  "property": "secrets_encryption",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Secrets envelope encryption",
+  "mitigation": "Encrypt Kubernetes secrets in {name} with a managed key",
+  "effort": "low",
+  "refs": [
+   "CWE-312"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-secrets-good-practices:kubernetes-configure-encryption-at-rest"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "type": [
+    "cluster"
+   ]
+  }
+ },
+ {
+  "id": "cluster-version",
+  "on": "boundary",
+  "stride": "E",
+  "severity": 3,
+  "title": "Known vulnerabilities in {name} can be exploited",
+  "property": "version_support",
+  "ok": [
+   "supported"
+  ],
+  "recommend": "supported",
+  "control": "Supported, patched version",
+  "mitigation": "Keep {name} and its nodes on a supported version",
+  "effort": "medium",
+  "refs": [
+   "CWE-1104"
+  ],
+  "checks": {
+   "aws:eks": [
+    "EKS.2",
+    "EKS.9"
+   ]
+  },
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "type": [
+    "cluster"
+   ]
+  }
+ },
+ {
+  "id": "node-metadata",
+  "on": "boundary",
+  "stride": "E",
+  "severity": 3,
+  "title": "A pod in {name} takes the node's cloud credentials",
+  "property": "node_metadata",
+  "ok": [
+   "blocked"
+  ],
+  "recommend": "blocked",
+  "control": "Blocked node metadata",
+  "mitigation": "Block pod access to the node metadata service in {name}",
+  "effort": "low",
+  "refs": [
+   "T1552.005",
+   "CWE-269"
+  ],
+  "checks": {
+   "aws:eks": [
+    "EC2.8"
+   ]
+  },
+  "foothold": true,
+  "where": {
+   "type": [
+    "cluster"
+   ]
+  }
+ },
+ {
+  "id": "lateral",
+  "on": "boundary",
+  "stride": "EI",
+  "severity": 3,
+  "title": "A compromised pod in {name} can reach every other pod",
+  "property": "network_policy",
+  "ok": [
+   "default_deny"
+  ],
+  "recommend": "default_deny",
+  "control": "Default-deny network policy",
+  "mitigation": "Deny traffic by default in {name} and allow only the drawn flows",
+  "effort": "medium",
+  "refs": [
+   "CWE-284",
+   "T1046",
+   "T1613"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-application-security-checklist:kubernetes-network-policies",
+    "k8s-concepts-security-security-checklist:kubernetes-network-security"
+   ]
+  },
+  "foothold": true,
+  "grants": "lateral",
+  "where": {
+   "type": [
+    "namespace"
+   ]
+  }
+ },
+ {
+  "id": "egress",
+  "on": "boundary",
+  "stride": "I",
+  "severity": 3,
+  "title": "A compromised pod in {name} can send data to the internet",
+  "property": "egress_policy",
+  "ok": [
+   "restricted"
+  ],
+  "recommend": "restricted",
+  "control": "Egress restriction",
+  "mitigation": "Restrict outbound traffic from {name}",
+  "effort": "medium",
+  "refs": [
+   "T1048",
+   "T1567"
+  ],
+  "checks": {
+   "kubernetes": [
+    "k8s-concepts-security-security-checklist:kubernetes-network-security"
+   ]
+  },
+  "foothold": true,
+  "where": {
+   "type": [
+    "namespace"
+   ]
+  }
+ },
+ {
+  "id": "account-takeover",
+  "on": "boundary",
+  "stride": "SE",
+  "severity": 4,
+  "title": "An administrator sign-in to {name} can be taken over",
+  "property": "admin_mfa",
+  "ok": [
+   "enforced"
+  ],
+  "recommend": "enforced",
+  "control": "MFA for administrators",
+  "mitigation": "Enforce MFA for every administrator of {name} and remove root access keys",
+  "effort": "low",
+  "refs": [
+   "CWE-308",
+   "T1078.004",
+   "T1110"
+  ],
+  "checks": {
+   "aws:account": [
+    "IAM.6",
+    "IAM.5",
+    "IAM.4"
+   ]
+  },
+  "context": {
+   "exposure": "internet",
+   "authn": "single",
+   "privilege": "admin",
+   "blast_radius": "account"
+  },
+  "grants": "admin_account",
+  "where": {
+   "type": [
+    "account"
+   ]
+  }
+ },
+ {
+  "id": "account-audit",
+  "on": "boundary",
+  "stride": "R",
+  "severity": 3,
+  "title": "Changes to resources in {name} are not recorded",
+  "property": "audit_trail",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Account audit trail",
+  "mitigation": "Enable a multi-region audit trail for {name} with log file validation",
+  "effort": "low",
+  "refs": [
+   "CWE-778",
+   "T1685.002"
+  ],
+  "checks": {
+   "aws:account": [
+    "CloudTrail.1",
+    "CloudTrail.4"
+   ]
+  },
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "type": [
+    "account"
+   ]
+  }
+ },
+ {
+  "id": "network-audit",
+  "on": "boundary",
+  "stride": "R",
+  "severity": 2,
+  "title": "Network traffic in {name} cannot be investigated",
+  "property": "flow_logs",
+  "ok": [
+   "enabled"
+  ],
+  "recommend": "enabled",
+  "control": "Flow logs",
+  "mitigation": "Enable flow logs for {name}",
+  "effort": "low",
+  "refs": [
+   "CWE-778"
+  ],
+  "checks": {
+   "aws:ec2": [
+    "EC2.6"
+   ]
+  },
+  "context": {
+   "exposure": "internal",
+   "authn": "single"
+  },
+  "data": "none",
+  "where": {
+   "type": [
+    "vpc"
+   ]
+  }
+ },
+ {
+  "id": "physical",
+  "on": "boundary",
+  "stride": "TI",
+  "severity": 3,
+  "title": "Someone with physical access to {name} tampers with or copies it",
+  "property": "physical_access",
+  "ok": [
+   "controlled"
+  ],
+  "recommend": "controlled",
+  "control": "Physical access control",
+  "mitigation": "Control and log physical access to {name}",
+  "effort": "medium",
+  "refs": [
+   "CWE-284"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "type": [
+    "site"
+   ]
+  }
+ },
+ {
+  "id": "device",
+  "on": "boundary",
+  "stride": "SI",
+  "severity": 3,
+  "title": "A compromised device in {name} is used to get at the system",
+  "property": "device_posture",
+  "ok": [
+   "managed"
+  ],
+  "recommend": "managed",
+  "control": "Managed devices",
+  "mitigation": "Allow only managed, compliant devices from {name}",
+  "effort": "medium",
+  "refs": [
+   "T1078",
+   "T1566"
+  ],
+  "checks": {},
+  "context": {
+   "exposure": "partner",
+   "authn": "single"
+  },
+  "where": {
+   "type": [
+    "corporate"
+   ]
+  }
+ }
 ]

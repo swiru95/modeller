@@ -52,6 +52,13 @@ async function check() {
   assert.ok(await vscode.commands.executeCommand('threatModel.restore', { threat: 'queue-block:sqs' }));
   step('answer, clear, dismiss and restore update the results');
 
+  assert.ok(await vscode.commands.executeCommand('threatModel.resolve', { key: 'design:admin-path', label: 'x' }, 'break-glass role with MFA'));
+  assert.ok(state.view.resolved.some((q) => q.id === 'design:admin-path'));
+  assert.ok(await vscode.commands.executeCommand('threatModel.reopen', { key: 'design:admin-path' }));
+  assert.ok(await vscode.commands.executeCommand('threatModel.copyQuestions', 'platform team'));
+  assert.ok((await vscode.env.clipboard.readText()).includes('questions for the platform team'));
+  step('design questions resolve and reopen; questions for a team copy to the clipboard');
+
   for (const [key, id] of [['rds.backup', 'rds'], ['customer~order-api.authentication', 'order-api']]) {
     await vscode.commands.executeCommand('threatModel.openSource', { key });
     const editor = vscode.window.activeTextEditor;
@@ -67,12 +74,22 @@ async function check() {
   await sleep(1500);
   await pause('tables');
 
+  await vscode.commands.executeCommand('threatModel.interview');
+  await pause('interview');
+
   const before = map.loads;
   await vscode.commands.executeCommand('threatModel.openMapWindow');
   await until('the map to load in its new window', () => map.loads > before && map.ready);
   step('map moved to its own window and loaded again');
   await sleep(1500);
   await pause('detached');
+
+  const example = state.dir;
+  await vscode.commands.executeCommand('threatModel.createReview', 'My new system');
+  assert.strictEqual(state.view.review.id, 'my-new-system');
+  assert.ok(state.view.threats.length && state.view.questions.length);
+  assert.notStrictEqual(state.dir, example);
+  step('a new review can be created and analysed');
 }
 
 exports.run = async () => {

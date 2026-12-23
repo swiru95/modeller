@@ -45,6 +45,16 @@ def check_references(review, cat, graph):
                 errors.append(f"duplicate id: {obj['id']}")
             seen.add(obj["id"])
 
+    if "objectives" in seen:
+        errors.append("objectives: reserved id")
+    parents = {b["id"]: b.get("parent") for b in review["boundaries"]}
+    for start in parents:
+        walked, node = set(), start
+        while node in parents and node not in walked:
+            walked.add(node)
+            node = parents[node]
+        if node in walked:
+            errors.append(f"{start}: boundary parents form a loop")
     for b in review["boundaries"]:
         if b["type"] not in cat["classes"]["boundary_types"]:
             errors.append(f"{b['id']}: unknown boundary type {b['type']}")
@@ -55,6 +65,9 @@ def check_references(review, cat, graph):
             errors.append(f"{e['id']}: unknown class {e['class']}")
         if e["boundary"] not in graph.boundaries:
             errors.append(f"{e['id']}: unknown boundary {e['boundary']}")
+    for e in review["elements"]:
+        if e.get("in_scope", True) is False and not e.get("reason"):
+            errors.append(f"{e['id']}: out of scope needs a reason")
     for f in review["flows"]:
         errors += [f"{f['id']}: unknown element {f[k]}" for k in ("source", "target") if f[k] not in graph.elements]
         errors += [f"{f['id']}: unknown data asset {a}" for a in f.get("data", []) if a not in graph.assets]
@@ -73,8 +86,15 @@ def check_references(review, cat, graph):
             if name not in definitions:
                 errors.append(f"{where}: not a property of {kind}")
                 continue
+            if fact.get("status") == "not_applicable" and not fact.get("reason"):
+                errors.append(f"{where}: not applicable needs a reason")
             given = fact.get("value")
+            if fact.get("source") == "derived":
+                errors.append(f"{where}: 'derived' facts are worked out by the tool; say user or document")
             if fact.get("status", "known") in ("known", "inferred"):
+                if isinstance(given, list) != (name == "categories"):
+                    errors.append(f"{where}: {'give a list' if name == 'categories' else 'give one value, not a list'}")
+                    continue
                 items = given if isinstance(given, list) else [given]
                 errors.extend(f"{where}: value {v!r} is not one of {definitions[name]['values']}"
                               for v in items if v not in definitions[name]["values"])
@@ -90,8 +110,9 @@ def check_references(review, cat, graph):
     for f in review["flows"]:
         facts(f["id"], "flow", f.get("facts", {}))
     for key, values in review.get("call_facts", {}).items():
-        if key not in graph.calls:
-            errors.append(f"call_facts: no call {key} in the flows")
+        origin, _, target = key.partition("~")
+        if origin not in graph.elements or target not in graph.elements:
+            errors.append(f"call_facts: {key} does not name two elements")
         facts(key, "call", values)
     if errors:
         raise ReviewError(errors)

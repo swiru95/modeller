@@ -2,15 +2,17 @@
 // The native side bar views. Every builder turns the loaded review into TreeItems.
 const vscode = require('vscode');
 
-const COLOR = { Critical: 'charts.red', High: 'charts.orange', Medium: 'charts.yellow', Low: 'charts.green', Info: 'charts.blue' };
+const COLOR = { Critical: 'charts.red', High: 'charts.orange', Medium: 'charts.yellow', Low: 'terminal.ansiCyan', Info: 'descriptionForeground' };
 const BANDS = ['Info', 'Low', 'Medium', 'High', 'Critical'];
 const ICON = {
   actor: 'person', identity: 'key', process: 'gear', compute: 'server-process', data_store: 'database', integration: 'mail',
   network: 'type-hierarchy', security_service: 'shield', external_system: 'cloud',
 };
+const STATUS_ICON = { open: 'flame', conditional: 'warning', assumed: 'verified', mitigated: 'pass', dismissed: 'circle-slash' };
 
 const icon = (name, band) => new vscode.ThemeIcon(name, band ? new vscode.ThemeColor(COLOR[band]) : undefined);
-const span = (range) => (range[0] === range[1] ? range[1] : `${range[0]} → ${range[1]}`);
+const span = (lo, hi) => (lo === hi ? hi : `${lo}–${hi}`);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function item(label, { children, open, ...fields } = {}) {
   const state = !children || !children.length ? vscode.TreeItemCollapsibleState.None
@@ -36,7 +38,7 @@ const command = (id, ...args) => ({ command: `threatModel.${id}`, title: id, arg
 function factItem(id, fact, editable) {
   const unknown = fact.value === '?';
   return item(fact.label, {
-    id: `${id}/${fact.key}`, description: `${fact.value}${fact.inferred ? ' (inferred)' : ''}`,
+    id: `${id}/${fact.key}`, description: `${fact.value}${fact.inferred ? ' (to confirm)' : ''}`,
     iconPath: icon(unknown ? 'question' : fact.inferred ? 'debug-breakpoint-unverified' : 'check', unknown ? 'Info' : fact.inferred ? 'Medium' : 'Low'),
     contextValue: `editable${editable[fact.key] && editable[fact.key].source === 'user' ? ' answered' : ''} source`,
     key: fact.key, command: command('answer', fact.key),
@@ -47,7 +49,7 @@ function components(view) {
   const { zones, nodes } = view.map;
   const element = (n) => item(n.name, {
     id: `node:${n.id}`, iconPath: icon(ICON[n.cls] || 'symbol-misc', n.risk),
-    description: [n.risk && `up to ${n.risk}`, n.unknown && `${n.unknown} unknown`].filter(Boolean).join(' · '),
+    description: [n.risk && (n.confirmed ? n.risk : span(n.floor || n.risk, n.risk)), n.unknown && `${n.unknown} unknown`].filter(Boolean).join(' · '),
     contextValue: 'component onMap source', target: n.id, key: n.id, command: command('reveal', { target: n.id }),
     children: [...n.facts, ...n.incoming, ...n.assets].map((f) => factItem(n.id, f, view.editable)),
   });
@@ -64,17 +66,26 @@ function components(view) {
 }
 
 function questions(view) {
-  const entry = (q) => item(q.text, {
-    id: q.id, iconPath: icon(q.type === 'design' ? 'comment-discussion' : q.type === 'confirm' ? 'verified' : 'question', q.worst),
-    description: q.threats.length ? `${span([q.best, q.worst])} · ${q.threats.length} threat${q.threats.length === 1 ? '' : 's'}` : '',
-    tooltip: tooltip(q.text, [q.why, `Ask: ${q.ask}`]),
-    ...(q.type === 'design' ? {} : { contextValue: `editable onMap source`, key: q.id, target: view.owner[q.object] || q.object, command: command('answer', q.id) }),
+  const fact = (q) => item(q.text, {
+    id: q.id, iconPath: icon(q.waiting ? 'watch' : q.type === 'confirm' ? 'verified' : 'question', q.worst),
+    description: q.waiting ? `waiting: ${q.waiting}` : q.threats.length ? `${span(q.best, q.worst)} · ${plural(q.threats.length, 'threat')}` : '',
+    tooltip: tooltip(q.text, [q.why, `Ask: ${q.ask}`, q.similar.length ? `The same question applies to ${q.similar.length} more.` : '']),
+    contextValue: 'editable onMap source', key: q.id, target: view.owner[q.object] || q.object, command: command('answer', q.id),
   });
-  const design = view.questions.filter((q) => q.type === 'design').map(entry);
-  const facts = view.questions.filter((q) => q.type !== 'design').map(entry);
+  const design = view.questions.filter((q) => q.type === 'design').map((q) => item(q.text, {
+    id: q.id, iconPath: icon('comment-discussion'), tooltip: tooltip(q.text, [q.why, `Ask: ${q.ask}`, 'Click to record the answer.']),
+    contextValue: 'design', key: q.id, question: q.text, command: command('resolve', { key: q.id, question: q.text }),
+  }));
+  const open = view.questions.filter((q) => q.type !== 'design' && !q.waiting).map(fact);
+  const parked = view.questions.filter((q) => q.waiting).map(fact);
+  const done = view.resolved.map((q) => item(q.text, {
+    id: `done:${q.id}`, iconPath: icon('pass', 'Low'), description: q.note, tooltip: tooltip(q.text, [q.note]), contextValue: 'resolved', key: q.id,
+  }));
   return [
     item('About the design', { id: 'design', description: `${design.length}`, children: design, open: true, iconPath: icon('comment-discussion') }),
-    item('Facts, most important first', { id: 'facts', description: `${facts.length}`, children: facts, open: true, iconPath: icon('list-ordered') }),
+    item('Facts, most important first', { id: 'facts', description: `${open.length}`, children: open, open: true, iconPath: icon('list-ordered') }),
+    ...(parked.length ? [item('Waiting for an answer', { id: 'waiting', description: `${parked.length}`, children: parked, iconPath: icon('watch') })] : []),
+    ...(done.length ? [item('Resolved', { id: 'resolved', description: `${done.length}`, children: done, iconPath: icon('pass') })] : []),
   ];
 }
 
@@ -82,17 +93,19 @@ function threats(view) {
   const entry = (t) => {
     const on = view.names[t.on] || t.on;
     return item(t.title, {
-      id: t.id, iconPath: icon(t.status === 'mitigated' ? 'pass' : t.status === 'dismissed' ? 'circle-slash' : t.status === 'open' ? 'flame' : 'warning', t.range[1]),
-      description: `${span(t.range)} · ${t.stride.join('')}`,
+      id: t.id, iconPath: icon(STATUS_ICON[t.status], t.range[1]),
+      description: `${span(...t.range)} · ${t.stride.join('')}`,
       tooltip: tooltip(t.title, [
-        `${t.status} · ${span(t.range)} · on ${on}`, `${t.control}: ${t.value || 'unknown'}`, `Mitigation: ${t.mitigation} (effort ${t.effort})`,
-        t.needs.length ? `Depends on: ${t.needs.join(', ')}` : '', t.decision ? `Dismissed: ${t.decision.reason}` : '',
+        `${t.status === 'mitigated' ? 'covered' : t.status} · ${span(...t.range)} · on ${on}`, t.why, `${t.control}: ${t.value || 'unknown'}`,
+        `To close it: ${t.mitigation} (effort ${t.effort})`, t.needs.length ? `Depends on: ${t.needs.join(', ')}` : '',
+        t.decision ? `Dismissed: ${t.decision.reason}` : '',
       ], [...t.refs, ...t.checks].map((r) => ({ label: r.id || (r.ref && !r.ref.includes(':') ? r.ref : 'Kubernetes'), url: r.url }))),
       contextValue: `${t.status === 'dismissed' ? 'dismissed' : 'threat'} onMap source`, threat: t.id, key: t.on,
       target: view.owner[t.on] || t.on, command: command('reveal', { target: view.owner[t.on] || t.on }),
     });
   };
-  return [['open', 'Open: shown by the design', true], ['conditional', 'Conditional: needs answers', true], ['mitigated', 'Covered by a control', false], ['dismissed', 'Dismissed', false]]
+  return [['open', 'Open: shown by the facts', true], ['conditional', 'Conditional: needs answers', true],
+    ['assumed', 'Assumed: confirm the drawing', false], ['mitigated', 'Covered by a control', false], ['dismissed', 'Dismissed', false]]
     .map(([status, label, open]) => [label, open, view.threats.filter((t) => t.status === status), status])
     .filter(([, , list]) => list.length)
     .map(([label, open, list, status]) => item(label, { id: status, description: `${list.length}`, open, children: list.map(entry) }));
@@ -101,38 +114,45 @@ function threats(view) {
 function paths(view) {
   return view.attack_paths.map((p) => item(p.names.join(' → '), {
     id: p.id, iconPath: icon('git-merge', p.rating), description: p.rating,
-    tooltip: tooltip(p.names.join(' → '), [`Data at the end: ${p.data}`, `${p.confirmed_steps} of ${p.steps.length} steps confirmed by known facts`]),
+    tooltip: tooltip(p.names.join(' → '), [`Data at the end: ${p.data}`, `${p.confirmed_steps} of ${p.exploit_steps} weaknesses confirmed by known facts`]),
     command: command('reveal', { path: p.nodes.join('~') }),
-    children: p.steps.map((s, i) => {
-      const threat = view.threats.find((t) => t.id === s.threat);
-      return item(`${view.names[s.from]} → ${view.names[s.to]}`, { id: `${p.id}#${i}`, iconPath: icon('arrow-right', s.band), description: threat ? threat.title : '' });
-    }),
+    children: p.steps.map((s, i) => item(`${p.names[i]} → ${p.names[i + 1]}`, {
+      id: `${p.id}#${i}`, iconPath: icon(s.band ? 'warning' : 'arrow-right', s.band), description: s.how,
+    })),
   }));
 }
 
 function controls(view) {
   return view.controls.map((c) => {
     const evidence = c.evidence || {};
+    const unsure = c.type === 'declared' || c.type === 'assumed';
     return item(c.control, {
-      id: c.id, iconPath: icon(c.type === 'declared' ? 'circle-outline' : 'pass', c.type === 'declared' || c.inferred ? 'Medium' : 'Low'),
-      description: `${view.names[c.on] || c.on} · ${c.type}`,
-      tooltip: tooltip(c.control, [evidence.quote || evidence.note, `Source: ${c.source}${c.inferred ? ' (inferred, please confirm)' : ''}`,
-        c.type === 'declared' ? 'Not counted until its effect is confirmed.' : `Covers ${c.covers.length} threat(s).`]),
+      id: c.id, iconPath: icon(unsure ? 'circle-outline' : 'pass', unsure ? 'Medium' : 'Low'),
+      description: `${view.names[c.on] || c.on} · ${c.type === 'mitigated' ? 'primary' : c.type}`,
+      tooltip: tooltip(c.control, [evidence.quote || evidence.note, `Source: ${c.source}`,
+        unsure ? 'Not counted until confirmed.' : `Covers ${plural(c.covers.length, 'threat')}.`]),
       contextValue: 'control onMap source', key: c.on, target: view.owner[c.on] || c.on, command: command('reveal', { target: view.owner[c.on] || c.on }),
     });
   });
 }
 
 function mitigations(view) {
-  return [...view.mitigations].sort((a, b) => BANDS.indexOf(b.before) - BANDS.indexOf(a.before)).map((m) => item(m.title, {
-    id: m.id, iconPath: icon('tools', m.before), description: `${m.before} → ${m.after} · effort ${m.effort}`,
-    tooltip: tooltip(m.title, [`${m.action}: ${m.property} = ${m.set}`, `Closes ${m.closes.length} threat(s).`]),
-    contextValue: 'mitigation editable onMap source', key: `${m.on}.${m.property}`, target: view.owner[m.on] || m.on,
-    children: [...m.checks, ...m.related].map((c, i) => item(c.title, {
-      id: `${m.id}#${i}`, iconPath: icon('book'),
-      description: [c.ref && !c.ref.includes(':') ? c.ref : 'Kubernetes', c.severity, c.provenance && 'link not verified'].filter(Boolean).join(' · '),
-      command: /^https:\/\//.test(c.url || '') ? { command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.parse(c.url)] } : undefined,
-    })),
+  return view.mitigations.map((m) => item(m.control, {
+    id: m.id, iconPath: icon('tools', m.before),
+    description: `${m.before} → ${m.after} · ${m.targets.map((t) => t.name).join(', ')}`,
+    tooltip: tooltip(m.control, [...m.steps, `${m.action} · effort ${m.effort} · closes ${plural(m.closes.length, 'threat')}`]),
+    contextValue: 'mitigation',
+    children: [
+      ...m.targets.map((t, i) => item(m.steps[i], {
+        id: `${m.id}#t${i}`, iconPath: icon('edit'), description: 'record what is in place', contextValue: 'editable onMap source',
+        key: t.key, target: view.owner[t.on] || t.on, command: command('answer', t.key),
+      })),
+      ...[...m.checks, ...m.related].map((c, i) => item(c.title, {
+        id: `${m.id}#c${i}`, iconPath: icon('book'),
+        description: [c.ref && !c.ref.includes(':') ? c.ref : 'Kubernetes', c.severity, c.provenance && 'AI-suggested, unverified'].filter(Boolean).join(' · '),
+        command: /^https:\/\//.test(c.url || '') ? { command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.parse(c.url)] } : undefined,
+      })),
+    ],
   }));
 }
 
@@ -143,9 +163,11 @@ function overview(view) {
     item(view.review.name, { id: 'name', iconPath: icon('shield', top), tooltip: tooltip(view.review.name, [view.objectives.business_purpose]), command: command('openSource', {}) }),
     item('Open map', { id: 'map', iconPath: icon('globe'), command: command('openMap') }),
     item('Open map in new window', { id: 'window', iconPath: icon('multiple-windows'), command: command('openMapWindow') }),
-    item('Threats', { id: 'threats', iconPath: icon('warning', top), description: `${status.open} open · ${status.conditional} conditional · ${status.mitigated} covered` }),
-    item('Facts known', { id: 'facts', iconPath: icon('checklist'), description: `${facts.known} of ${facts.total}` }),
-    item('Questions', { id: 'questions', iconPath: icon('question'), description: `${view.questions.length}` }),
+    item('Interview me', { id: 'interview', iconPath: icon('comment-discussion'), description: 'one question at a time', command: command('interview') }),
+    item('Threats', { id: 'threats', iconPath: icon('warning', top), description: `${status.open} open · ${status.conditional} conditional · ${status.assumed} assumed · ${status.mitigated} covered`, command: command('table.threats') }),
+    item('Facts known', { id: 'facts', iconPath: icon('checklist'), description: `${facts.known} of ${facts.total}`, command: command('table.components') }),
+    item('Questions', { id: 'questions', iconPath: icon('question'), description: `${view.questions.length}`, command: command('table.questions') }),
+    item('Objectives and limits', { id: 'scope', iconPath: icon('info'), command: command('table.scope') }),
   ];
 }
 
