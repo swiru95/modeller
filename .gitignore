@@ -1,0 +1,11 @@
+# regenerated on every run
+reviews/**/report.html
+reviews/**/results.json
+# private reviews never leave this machine
+reviews/private/
+# the built package records local paths
+*.vsix
+__pycache__/
+.venv/
+.DS_Store
+.claude/settings.local.json

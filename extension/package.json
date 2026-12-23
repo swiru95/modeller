@@ -1,0 +1,342 @@
+{
+  "name": "threat-model",
+  "displayName": "Threat Model",
+  "publisher": "swiru",
+  "version": "0.1.0",
+  "description": "Design review and threat modelling: a holographic architecture map with questions, threats, controls and mitigations.",
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "workspaceContains:**/review.json",
+    "onWebviewPanel:threatModel.map"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "It runs a Python process over files in the workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "threatModel.openMap",
+        "title": "Open Map",
+        "category": "Threat Model",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "threatModel.openMapWindow",
+        "title": "Open Map in New Window",
+        "category": "Threat Model",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "threatModel.selectReview",
+        "title": "Select Review…",
+        "category": "Threat Model",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "threatModel.refresh",
+        "title": "Refresh",
+        "category": "Threat Model",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "threatModel.answer",
+        "title": "Answer a Question or Set a Property…",
+        "category": "Threat Model",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "threatModel.clearAnswer",
+        "title": "Make Unknown Again",
+        "category": "Threat Model",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "threatModel.dismiss",
+        "title": "Dismiss Threat…",
+        "category": "Threat Model",
+        "icon": "$(circle-slash)"
+      },
+      {
+        "command": "threatModel.restore",
+        "title": "Restore Threat",
+        "category": "Threat Model",
+        "icon": "$(history)"
+      },
+      {
+        "command": "threatModel.reveal",
+        "title": "Show on Map",
+        "category": "Threat Model",
+        "icon": "$(target)"
+      },
+      {
+        "command": "threatModel.openSource",
+        "title": "Open in review.json",
+        "category": "Threat Model",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "threatModel.openTable",
+        "title": "Open a Table…",
+        "category": "Threat Model",
+        "icon": "$(table)"
+      },
+      {
+        "command": "threatModel.openReport",
+        "title": "Open HTML Report in Browser",
+        "category": "Threat Model",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "threatModel.table.components",
+        "title": "Open Components as Table",
+        "category": "Threat Model",
+        "icon": "$(table)"
+      },
+      {
+        "command": "threatModel.table.questions",
+        "title": "Open Questions as Table",
+        "category": "Threat Model",
+        "icon": "$(table)"
+      },
+      {
+        "command": "threatModel.table.threats",
+        "title": "Open Threats as Table",
+        "category": "Threat Model",
+        "icon": "$(table)"
+      },
+      {
+        "command": "threatModel.table.paths",
+        "title": "Open Attack Paths as Table",
+        "category": "Threat Model",
+        "icon": "$(table)"
+      },
+      {
+        "command": "threatModel.table.controls",
+        "title": "Open Existing Controls as Table",
+        "category": "Threat Model",
+        "icon": "$(table)"
+      },
+      {
+        "command": "threatModel.table.mitigations",
+        "title": "Open Mitigations as Table",
+        "category": "Threat Model",
+        "icon": "$(table)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "threatModel",
+          "title": "Threat Model",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "threatModel": [
+        {
+          "id": "threatModel.overview",
+          "name": "Review"
+        },
+        {
+          "id": "threatModel.components",
+          "name": "Components",
+          "visibility": "collapsed"
+        },
+        {
+          "id": "threatModel.questions",
+          "name": "Questions"
+        },
+        {
+          "id": "threatModel.threats",
+          "name": "Threats"
+        },
+        {
+          "id": "threatModel.paths",
+          "name": "Attack Paths",
+          "visibility": "collapsed"
+        },
+        {
+          "id": "threatModel.controls",
+          "name": "Existing Controls",
+          "visibility": "collapsed"
+        },
+        {
+          "id": "threatModel.mitigations",
+          "name": "Mitigations",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "threatModel.overview",
+        "contents": "No review found in this workspace.\nA review is a folder with a review.json file."
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "threatModel.openMap",
+          "when": "view == threatModel.overview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "threatModel.openMapWindow",
+          "when": "view == threatModel.overview",
+          "group": "navigation@2"
+        },
+        {
+          "command": "threatModel.selectReview",
+          "when": "view == threatModel.overview",
+          "group": "navigation@3"
+        },
+        {
+          "command": "threatModel.refresh",
+          "when": "view == threatModel.overview",
+          "group": "navigation@4"
+        },
+        {
+          "command": "threatModel.openReport",
+          "when": "view == threatModel.overview",
+          "group": "1_more"
+        },
+        {
+          "command": "threatModel.table.components",
+          "when": "view == threatModel.components",
+          "group": "navigation"
+        },
+        {
+          "command": "threatModel.table.questions",
+          "when": "view == threatModel.questions",
+          "group": "navigation"
+        },
+        {
+          "command": "threatModel.table.threats",
+          "when": "view == threatModel.threats",
+          "group": "navigation"
+        },
+        {
+          "command": "threatModel.table.paths",
+          "when": "view == threatModel.paths",
+          "group": "navigation"
+        },
+        {
+          "command": "threatModel.table.controls",
+          "when": "view == threatModel.controls",
+          "group": "navigation"
+        },
+        {
+          "command": "threatModel.table.mitigations",
+          "when": "view == threatModel.mitigations",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "threatModel.answer",
+          "when": "viewItem =~ /editable/",
+          "group": "inline@1"
+        },
+        {
+          "command": "threatModel.clearAnswer",
+          "when": "viewItem =~ /answered/",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "threatModel.dismiss",
+          "when": "viewItem =~ /^threat/",
+          "group": "inline@2"
+        },
+        {
+          "command": "threatModel.restore",
+          "when": "viewItem =~ /^dismissed/",
+          "group": "inline@2"
+        },
+        {
+          "command": "threatModel.reveal",
+          "when": "viewItem =~ /onMap/",
+          "group": "inline@3"
+        },
+        {
+          "command": "threatModel.openSource",
+          "when": "viewItem =~ /source/",
+          "group": "2_open@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "threatModel.clearAnswer",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.dismiss",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.restore",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.reveal",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.openSource",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.table.components",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.table.questions",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.table.threats",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.table.paths",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.table.controls",
+          "when": "false"
+        },
+        {
+          "command": "threatModel.table.mitigations",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Threat Model",
+      "properties": {
+        "threatModel.home": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Folder that holds `framework/` and `data-schema/`. Leave empty to use the one the extension was built from."
+        },
+        "threatModel.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Python with `jsonschema`. Leave empty to use `data-schema/.venv`."
+        }
+      }
+    }
+  }
+}

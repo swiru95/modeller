@@ -1,0 +1,5 @@
+# The knowledge base stays on this machine: it holds licensed standard texts and downloaded
+# material. Only the description of the folder is tracked.
+*
+!.gitignore
+!README.md

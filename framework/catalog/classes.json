@@ -1,0 +1,14 @@
+{
+  "classes": {
+    "actor": {"stride": "SR"},
+    "identity": {"stride": "SE"},
+    "process": {"stride": "STRIDE"},
+    "compute": {"stride": "STRIDE"},
+    "data_store": {"stride": "TRID"},
+    "integration": {"stride": "STRIDE"},
+    "network": {"stride": "STRID", "pass_through": true},
+    "security_service": {"stride": "STRIDE"},
+    "external_system": {"stride": "SR"}
+  },
+  "boundary_types": ["internet", "partner", "corporate", "tenant", "account", "vpc", "subnet", "cluster", "namespace", "managed_services", "site"]
+}

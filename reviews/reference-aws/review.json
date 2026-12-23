@@ -1,0 +1,63 @@
+{
+  "schema_version": "0.1.0",
+  "review": {"id": "reference-aws", "name": "Reference architecture: AWS B2B order processing", "private": false},
+  "objectives": {
+    "business_purpose": "Business customers submit orders, which are processed asynchronously and stored.",
+    "processes": ["B2B order processing"]
+  },
+  "sources": [{"id": "diagram", "file": "Reference.png", "note": "AWS section, written out by hand"}],
+  "boundaries": [
+    {"id": "internet", "type": "internet", "name": "Internet"},
+    {"id": "aws", "type": "account", "name": "AWS account", "service": "aws:account"},
+    {"id": "vpc", "type": "vpc", "parent": "aws", "name": "Amazon VPC", "service": "aws:ec2"},
+    {"id": "subnet-public", "type": "subnet", "parent": "vpc", "name": "Public subnet"},
+    {"id": "subnet-private", "type": "subnet", "parent": "vpc", "name": "Private subnet"},
+    {"id": "eks", "type": "cluster", "parent": "subnet-private", "name": "EKS cluster", "service": "aws:eks"},
+    {"id": "ns-order", "type": "namespace", "parent": "eks", "name": "Namespace order"},
+    {"id": "subnet-data", "type": "subnet", "parent": "vpc", "name": "Data subnet"},
+    {"id": "aws-managed", "type": "managed_services", "parent": "aws", "name": "AWS managed services"}
+  ],
+  "elements": [
+    {"id": "customer", "class": "actor", "name": "Customer", "boundary": "internet"},
+    {"id": "alb", "class": "network", "name": "Application Load Balancer", "boundary": "subnet-public", "component_types": ["load_balancer"], "service": "aws:alb"},
+    {"id": "waf", "class": "security_service", "name": "AWS WAF", "boundary": "subnet-public", "component_types": ["firewall_waf"], "service": "aws:waf"},
+    {"id": "order-svc", "class": "network", "name": "Order Service", "boundary": "ns-order", "component_types": ["k8s_service"]},
+    {"id": "order-api", "class": "compute", "name": "Order API", "boundary": "ns-order", "component_types": ["container_platform"], "service": "aws:eks"},
+    {"id": "order-worker", "class": "compute", "name": "Order Worker", "boundary": "ns-order", "component_types": ["container_platform"], "service": "aws:eks"},
+    {"id": "vpce", "class": "network", "name": "VPC Endpoint (SQS)", "boundary": "vpc", "component_types": ["private_endpoint"], "service": "aws:ec2"},
+    {"id": "sqs", "class": "integration", "name": "Amazon SQS", "boundary": "aws-managed", "component_types": ["messaging"], "service": "aws:sqs"},
+    {"id": "rds", "class": "data_store", "name": "Amazon RDS for PostgreSQL", "boundary": "subnet-data", "component_types": ["relational_db"], "service": "aws:rds",
+     "facts": {"public_access": {"value": "no", "status": "inferred", "source": "document", "evidence": {"file": "Reference.png", "quote": "Data Subnet (Data), inside the VPC"}}}},
+    {"id": "cloudwatch", "class": "security_service", "name": "Amazon CloudWatch", "boundary": "aws", "component_types": ["logging_monitoring"], "service": "aws:cloudwatch"}
+  ],
+  "data_assets": [
+    {"id": "orders", "name": "Order data"},
+    {"id": "app-logs", "name": "Application logs"}
+  ],
+  "flows": [
+    {"id": "f-customer-alb", "source": "customer", "target": "alb", "label": "HTTPS", "data": ["orders"], "data_direction": "both",
+     "facts": {"encryption_in_transit": {"value": "tls", "source": "document", "evidence": {"file": "Reference.png", "quote": "HTTPS"}}}},
+    {"id": "f-alb-svc", "source": "alb", "target": "order-svc", "label": "HTTPS", "data": ["orders"], "data_direction": "both",
+     "facts": {"encryption_in_transit": {"value": "tls", "source": "document", "evidence": {"file": "Reference.png", "quote": "HTTPS"}}}},
+    {"id": "f-svc-api", "source": "order-svc", "target": "order-api", "data": ["orders"], "data_direction": "both"},
+    {"id": "f-api-worker", "source": "order-api", "target": "order-worker", "data": ["orders"]},
+    {"id": "f-worker-vpce", "source": "order-worker", "target": "vpce", "label": "Enqueue / Poll", "data": ["orders"], "data_direction": "both",
+     "assumption": "the Poll arrow starts at the namespace, not at a workload; Order Worker is assumed to poll."},
+    {"id": "f-vpce-sqs", "source": "vpce", "target": "sqs", "data": ["orders"], "data_direction": "both"},
+    {"id": "f-worker-rds", "source": "order-worker", "target": "rds", "label": "Write", "data": ["orders"],
+     "assumption": "the Write arrow starts at the namespace, not at a workload; only Order Worker is assumed to write."},
+    {"id": "f-api-logs", "source": "order-api", "target": "cloudwatch", "type": "telemetry", "label": "Logs", "data": ["app-logs"]},
+    {"id": "f-worker-logs", "source": "order-worker", "target": "cloudwatch", "type": "telemetry", "label": "Logs", "data": ["app-logs"]}
+  ],
+  "relations": [
+    {"type": "stores", "source": "rds", "target": "orders"},
+    {"type": "stores", "source": "sqs", "target": "orders"},
+    {"type": "stores", "source": "cloudwatch", "target": "app-logs"},
+    {"type": "protected_by", "source": "alb", "target": "waf", "control": "AWS WAF in front of the load balancer", "evidence": {"file": "Reference.png", "quote": "Application Load Balancer (ALB) + AWS WAF"}},
+    {"type": "protected_by", "source": "sqs", "target": "vpce", "control": "SQS reached through a VPC endpoint, not the internet", "evidence": {"file": "Reference.png", "quote": "VPC Endpoint (Interface)"}},
+    {"type": "logs_to", "source": "order-api", "target": "cloudwatch", "evidence": {"file": "Reference.png", "quote": "Logs"}},
+    {"type": "logs_to", "source": "order-worker", "target": "cloudwatch", "evidence": {"file": "Reference.png", "quote": "Logs"}}
+  ],
+  "call_facts": {},
+  "decisions": []
+}

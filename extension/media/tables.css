@@ -1,0 +1,18 @@
+body{color:var(--vscode-foreground);font:var(--vscode-font-size) var(--vscode-font-family);padding:0 16px 24px}
+h2{font-weight:600}h3{margin-top:20px}a{color:var(--vscode-textLink-foreground)}
+.muted{color:var(--vscode-descriptionForeground);font-size:.93em}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--vscode-panel-border);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--vscode-editorWidget-background);font-weight:600;position:sticky;top:0}
+tbody tr:hover{background:var(--vscode-list-hoverBackground)}td ul{margin:0;padding-left:16px}
+code{font-family:var(--vscode-editor-font-family);font-size:.92em;overflow-wrap:anywhere}
+code[data-answer]{cursor:pointer;color:var(--vscode-textLink-foreground)}code[data-answer]:hover{text-decoration:underline}
+.band{white-space:nowrap;font-weight:600}
+.b-Critical{color:var(--vscode-charts-red)}.b-High{color:var(--vscode-charts-orange)}.b-Medium{color:var(--vscode-charts-yellow)}
+.b-Low{color:var(--vscode-charts-green)}.b-Info{color:var(--vscode-charts-blue)}
+.chip{display:inline-block;border:1px solid var(--vscode-panel-border);border-radius:10px;padding:0 8px;margin:2px;font-size:.9em}
+.chip.unknown{border-style:dashed;border-color:var(--vscode-charts-purple)}.chip.inferred{border-style:dotted;border-color:var(--vscode-charts-yellow)}
+.stride{display:inline-block;border:1px solid var(--vscode-panel-border);border-radius:4px;padding:0 6px;margin:1px;font-weight:600}
+.bar{display:flex;gap:8px;margin:8px 0}
+button{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border:0;border-radius:2px;padding:4px 12px;cursor:pointer}
+.paths li{margin-bottom:10px}
