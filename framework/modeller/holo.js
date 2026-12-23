@@ -274,6 +274,7 @@ function holoMap(root, data, host) {
   /* ---------- side panel ---------- */
   function show(id) {
     const item = id && itemOf(id);
+    if (id !== selected) panel.scrollTop = 0;
     selected = item ? id : null;
     panel.replaceChildren();
     panel.hidden = !item;
