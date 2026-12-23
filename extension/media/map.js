@@ -20,6 +20,9 @@
         resolve: (id, note) => post('resolve', { id, note }),
         dismiss: (id) => post('dismiss', { id }),
         detach: () => post('detach'),
+        // where the interview stands, so that moving the map to another window does not lose it
+        session: (vscode.getState() || {}).interview,
+        keep: (interview) => vscode.setState({ ...vscode.getState(), interview }),
       });
       window.holo = map;
     }
@@ -27,6 +30,7 @@
     if (map && message.type === 'path') map.showPath(message.key);
     if (map && message.type === 'interview') map.startInterview();
     if (map && message.type === 'detached') map.setDetached(message.value);
+    if (map && message.type === 'failed') map.failed();
     return undefined;
   });
   post('ready');

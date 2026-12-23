@@ -87,8 +87,10 @@ async function activate(context) {
     map.update();
     tables.update();
     const { open, conditional, assumed } = state.view.summary.status;
-    status.text = `$(shield) ${state.view.review.id}: ${open} open · ${conditional} conditional · ${assumed} assumed`;
-    status.tooltip = `${state.view.review.name}\nClick to open the map`;
+    const { confirmed_critical: sure, possible_critical: maybe, settle } = state.view.summary.headline;
+    status.text = `$(shield) ${state.view.review.id}: ${sure} confirmed · ${maybe} possible Critical`;
+    status.tooltip = [state.view.review.name, `Threats: ${open} open · ${conditional} conditional · ${assumed} assumed`,
+      settle ? `${settle} answers settle the possible Criticals` : 'No answer is waiting to settle a Critical', 'Click to open the map'].join('\n');
     status.show();
     await context.workspaceState.update('review', dir);
   }
@@ -99,6 +101,7 @@ async function activate(context) {
     output.appendLine(`> ${command} ${args.join(' ')}\n${result.stdout}${result.stderr}`);
     if (!result.ok) {
       vscode.window.showErrorMessage(`Threat Model: ${result.stderr.trim()}`);
+      map.send({ type: 'failed' });
       return false;
     }
     const moved = result.stdout.split('\n').filter((line) => line.startsWith('  ')).length;
@@ -119,7 +122,7 @@ async function activate(context) {
 
   async function pickQuestion() {
     const picked = await vscode.window.showQuickPick(
-      state.view.questions.filter((q) => q.type !== 'design').map((q) => ({ label: q.text, description: q.worst ? (q.best === q.worst ? q.worst : `${q.best}–${q.worst}`) : '', key: q.id })),
+      state.view.questions.filter((q) => q.type !== 'design').map((q) => ({ label: q.text, description: q.tier === 1 ? 'decides the Criticals' : q.worst ? `could be ${q.worst}` : '', key: q.id })),
       { placeHolder: 'Which question do you want to answer?', matchOnDescription: true });
     return picked && picked.key;
   }

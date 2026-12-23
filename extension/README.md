@@ -7,7 +7,7 @@ framework next to it; it has no other dependencies.
 ## Install
 
     python3 extension/package.py
-    "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --install-extension extension/threat-model-0.1.0.vsix
+    "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" --install-extension extension/threat-model-0.3.0.vsix
 
 Or without installing: open the `modeller` folder, press F5 ("Threat Model extension") and a second
 window opens with the extension loaded.
@@ -22,6 +22,7 @@ Pick the hexagon icon in the activity bar. With no review open, it offers the ex
 |---|---|
 | The map | **Open map**, or **Open map in new window** for a floating window |
 | Answer questions | **Interview me**, a property on the map, or a question in the side bar |
+| See what is certain | Solid on the map and **Confirmed** in the table; dashed and **Could be** are what missing facts allow |
 | Move things | Drag objects or zone titles. Positions are saved in `layout.json` beside the review |
 | Undo an answer | Right-click the property: **Clear Answer** |
 | Reject a threat | The circle-slash icon on the threat, with a reason. Restore it the same way |

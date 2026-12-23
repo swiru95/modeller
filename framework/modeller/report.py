@@ -132,9 +132,9 @@ def _facts(graph, cat, obj, prefix=""):
 def map_data(graph, cat, result, editable=None):
     at = layout(graph)
     live = [t for t in result["threats"] if t["status"] in ("open", "conditional", "assumed")]
-    worst = lambda ts: max((t["range"][1] for t in ts), key=BANDS.index, default=None)
-    floor = lambda ts: max((t["range"][0] for t in ts), key=BANDS.index, default=None)
-    brief = lambda ts: [{"id": t["id"], "title": t["title"], "lo": t["range"][0], "hi": t["range"][1],
+    worst = lambda ts: max((t["range"][1] for t in ts), key=BANDS.index, default=None)  # what could be
+    sure = lambda ts: max((t["floor"] for t in ts if t["floor"]), key=BANDS.index, default=None)  # what the facts prove
+    brief = lambda ts: [{"id": t["id"], "title": t["title"], "lo": t["range"][0], "hi": t["range"][1], "sure": t["floor"],
                          "status": STATUS[t["status"]], "why": t["why"], "control": t["control"],
                          "value": t["value_label"], "mitigation": t["mitigation"], "needs": t["needs"]}
                         for t in sorted(ts, key=lambda t: -BANDS.index(t["range"][1])) if t["status"] != "dismissed"]
@@ -175,42 +175,45 @@ def map_data(graph, cat, result, editable=None):
             "data": graph.data_level(graph.assets_of(i))[0] if graph.assets_of(i) else None, "path": path(e["boundary"]),
             "facts": facts, "incoming": inbound, "assets": held(i),
             "unknown": sum(f["value"] == "?" for f in facts + inbound),
-            "risk": worst([t for t in own if t in live]), "floor": floor([t for t in own if t in live]),
-            "confirmed": any(t["status"] == "open" for t in own),
+            "risk": worst([t for t in own if t in live]), "sure": sure([t for t in own if t in live]),
             "threats": brief(own)})
     zones = []
     for i, b in graph.boundaries.items():
         own = [t for t in result["threats"] if t["on"] == i]
         zones.append({"id": i, "name": b["name"], "type": b["type"], "parent": b.get("parent"),
                       "depth": len(graph.chain(i)) - 1, "path": path(i), "facts": _facts(graph, cat, by["boundary", i]),
-                      "risk": worst([t for t in own if t in live]), "floor": floor([t for t in own if t in live]),
+                      "risk": worst([t for t in own if t in live]), "sure": sure([t for t in own if t in live]),
                       "threats": brief(own)})
     edges = []
     for i, f in graph.flows.items():
         via = [c["id"] for c in graph.calls.values() if i in c["hops"]]
         covering = {o["id"] for o in hops if i in o["segment"]["hops"]}
+        on_link = [t for t in live if t["on"] in covering]
         edges.append({"id": i, "from": f["source"], "to": f["target"], "label": f.get("label", ""),
                       "dir": f.get("data_direction", "source_to_target"), "telemetry": f.get("type") == "telemetry",
-                      "via": via, "risk": worst([t for t in live if t["on"] in covering])})
+                      "via": via, "risk": worst(on_link), "sure": sure(on_link)})
     paths = []
     for p in result["attack_paths"]:
         pairs = list(zip(p["nodes"], p["nodes"][1:]))
-        paths.append({"nodes": p["nodes"], "names": p["names"], "rating": p["rating"],
+        paths.append({"nodes": p["nodes"], "names": p["names"], "rating": p["rating"], "sure": p["sure"],
                       "via": [v for a, b in pairs for k in (f"{a}~{b}", f"{b}~{a}") if k in graph.calls
                               for v in graph.calls[k]["via"]]})
     # where to fly for each question, and what can be picked
     place = {o.get("fact_id", o["id"]): o["elements"][-1] if o["on"] in ("hop", "call") else o["id"] for o in every}
+    for i in graph.elements:        # out of scope ones are asked about at times
+        place.setdefault(i, i)
     for asset in graph.assets:
         place[asset] = next((i for i in graph.elements if asset in graph.assets_of(i)
                              and graph.elements[i]["class"] in ("data_store", "integration")),
                             next((i for i in graph.elements if asset in graph.assets_of(i)), None))
     listed = sorted(result["questions"], key=lambda q: (not q["id"].startswith("objectives."), q["type"] == "design"))
     questions = [{"key": q["id"], "text": q["text"], "why": q["why"], "ask": q["ask"], "at": place.get(q["object"]),
-                  "type": q["type"], "similar": q["similar"], "waiting": q["waiting"],
+                  "type": q["type"], "similar": q["similar"], "waiting": q["waiting"], "tier": q["tier"],
                   "worst": q["worst"], "threats": len(q["threats"])} for q in listed]
     return {"id": graph.review["review"]["id"], "pad": PAD, "head": HEAD, "node": NODE,
             "nodes": nodes, "zones": zones, "edges": edges, "paths": paths, "questions": questions,
-            "editable": editable or {}, "counts": result["summary"]["status"]}
+            "editable": editable or {}, "counts": result["summary"]["status"], "headline": result["summary"]["headline"],
+            "resolved": len(result["resolved"])}
 
 
 # ---------- sections ----------
@@ -259,9 +262,11 @@ def _questions(result):
     for n, q in enumerate((q for q in result["questions"] if q["type"] != "design"), 1):
         depends = (f"{band(q['best'], q['worst'])}<div class='muted'>{len(q['threats'])} threat{'' if len(q['threats']) == 1 else 's'}</div>"
                    if q["threats"] else '<span class="muted">no threat</span>')
+        if q["tier"] < 3:
+            depends += f"<div class='muted'>decides a possible {'Critical' if q['tier'] == 1 else 'High'}</div>"
         waiting = f"<div class='chip unknown'>waiting: {h(q['waiting'])}</div>" if q["waiting"] else ""
         rows.append((f' data-ask="{h(q["ask"])}"', [(str(n), f' data-sort="{n}"'), f"{h(q['text'])}<div class='muted'>{h(q['why'])}</div>{waiting}",
-                          (depends, f' data-sort="{q["priority"]}"'), h(q["ask"]),
+                          (depends, f' data-sort="{(3 - q["tier"]) * 10 ** 8 + q["priority"]}"'), h(q["ask"]),
                           f"{button('answer', q['id'], 'Answer')}<div class='muted'><code>{h(q['id'])}</code></div>"]))
     resolved = f"<h3>Resolved</h3><ul>{done}</ul>" if done else ""
     asked = sorted({q["ask"] for q in result["questions"] if q["type"] != "design"})
@@ -283,22 +288,30 @@ def _threats(result):
             detail += f"<div class='muted'>Dismissed: {h(t['decision']['reason'])}</div>"
         actions = button("show", t["on"], "Show on map") + button("restore" if t["status"] == "dismissed" else "dismiss", t["id"],
                                                                   "Restore" if t["status"] == "dismissed" else "Dismiss")
+        over = t["status"] == "dismissed"
+        confirmed = (band(t["floor"]), ranked(t["floor"])) if t["floor"] else ('<span class="muted">-</span>', ' data-sort="-1"')
+        could = (('<span class="muted">-</span>', ' data-sort="-1"') if over
+                 else (band(t["range"][1]), ranked(t["range"][1])))
         rows.append((f' data-status="{h(t["status"])}"', [
-            (band(*t["range"]), ranked(t["range"][1])), h(STATUS[t["status"]]), f"<b>{h(t['title'])}</b>{detail}",
+            confirmed, could, h(STATUS[t["status"]]), f"<b>{h(t['title'])}</b>{detail}",
             "".join(f'<span class="stride">{s}</span>' for s in t["stride"]), refs, actions]))
     buttons = "".join(f'<button data-filter="{s}" aria-pressed="{str(s == "all").lower()}">{h("all" if s == "all" else STATUS[s])}</button>'
                       for s in ("all", *STATUS))
-    return f'<div class="bar">{buttons}</div>' + table(["Risk", "Status", "Threat", "STRIDE", "References", "Actions"], rows, "threats")
+    return f'<div class="bar">{buttons}</div>' + table(["Confirmed", "Could be", "Status", "Threat", "STRIDE", "References", "Actions"],
+                                                      rows, "threats")
 
 
 def _paths(result):
     items = []
     for p in result["attack_paths"]:
-        steps = "".join(f"<li>{h(p['names'][i])} → {h(p['names'][i + 1])}: {h(s['how'])}"
-                        f"{' ' + band(s['band']) if s['band'] else ' <span class=muted>(no weakness needed)</span>'}</li>"
+        could = "<span class=muted>could be</span> "
+        steps = "".join(f"<li>{h(p['names'][i])} → {h(p['names'][i + 1])}: {h(s['how'])} "
+                        f"{('' if s['confirmed'] else could) + band(s['band']) if s['band'] else '<span class=muted>(no weakness needed)</span>'}</li>"
                         for i, s in enumerate(p["steps"]))
         names = " → ".join(f"<b>{h(n)}</b>" for n in p["names"])
-        items.append(f"<li>{band(p['rating'])} {names}<div class='muted'>Data at the end: {h(p['data'])}. "
+        rating = band(p["rating"]) if p["sure"] == p["rating"] else (
+            (f"{band(p['sure'])} " if p["sure"] else "") + could + band(p["rating"]))
+        items.append(f"<li>{rating} {names}<div class='muted'>Data at the end: {h(p['data'])}. "
                      f"{p['confirmed_steps']} of {p['exploit_steps']} weaknesses confirmed by known facts.</div><ol>{steps}</ol></li>")
     return f"<ul class='paths'>{''.join(items) or '<li>No path found.</li>'}</ul>"
 
@@ -394,7 +407,10 @@ def tables(graph, cat, kb, result):
 def render(graph, cat, kb, result):
     review, summary = graph.review, result["summary"]
     status, facts = summary["status"], summary["facts"]
-    tiles = [("Open (shown by the facts)", status["open"]), ("Conditional (needs answers)", status["conditional"]),
+    top = summary["headline"]
+    tiles = [("Confirmed Critical", top["confirmed_critical"]), ("Possible Critical", top["possible_critical"]),
+             ("Answers that settle them", top["settle"]),
+             ("Open (shown by the facts)", status["open"]), ("Conditional (needs answers)", status["conditional"]),
              ("Assumed (confirm the drawing)", status["assumed"]), ("Covered by a control", status["mitigated"]),
              ("Facts known", f"{facts['known']} / {facts['total']}")]
     tiles = "".join(f'<div class="tile"><b>{h(v)}</b><span class="muted">{h(k)}</span></div>' for k, v in tiles)
@@ -417,7 +433,8 @@ def render(graph, cat, kb, result):
 <h1>{h(review['review']['name'])}</h1>
 <p>{h(review['objectives']['business_purpose'])}</p>
 <div class="tiles">{tiles}</div>
-<p class="muted">Worst case of the threats still live: {worst}. A range shows what the missing facts allow.</p>
+<p class="muted">Worst case of the threats still live: {worst}. Confirmed means the known facts prove it; "could be" is what
+the missing facts still allow.</p>
 <nav>{nav}</nav>
 {body}
 <h2>How far to trust this</h2>

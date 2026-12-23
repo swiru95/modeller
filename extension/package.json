@@ -2,7 +2,7 @@
   "name": "threat-model",
   "displayName": "Threat Model",
   "publisher": "swiru",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Design review and threat modelling: a holographic architecture map with questions, threats, controls and mitigations.",
   "engines": {
     "vscode": "^1.101.0"

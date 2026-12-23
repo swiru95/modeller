@@ -1426,6 +1426,11 @@
   "where": {
    "type": [
     "subnet"
+   ],
+   "has_members": [
+    "compute",
+    "data_store",
+    "integration"
    ]
   }
  },

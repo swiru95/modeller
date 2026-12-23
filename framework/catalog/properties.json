@@ -401,6 +401,24 @@
     }
   },
   "network": {
+    "reachable_from": {
+      "values": [
+        "internet",
+        "partner",
+        "internal"
+      ],
+      "labels": {
+        "internet": "Anyone on the internet",
+        "partner": "Partners or connected networks",
+        "internal": "Only from inside"
+      },
+      "question": "Who can reach {name}?",
+      "why": "Nothing is drawn calling it, so who can reach it decides how exposed everything behind it is.",
+      "ask": "platform team",
+      "when": {
+        "entry": true
+      }
+    },
     "waf_mode": {
       "values": [
         "none",
@@ -925,7 +943,8 @@
         "has_members": [
           "compute",
           "data_store",
-          "integration"
+          "integration",
+          "network"
         ]
       }
     }

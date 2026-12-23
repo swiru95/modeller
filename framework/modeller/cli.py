@@ -4,8 +4,8 @@ import json
 import pathlib
 import sys
 
-from .engine import fact_of, key_of, objects, properties
-from .graph import Graph, value_of
+from .engine import fact_of, key_of, objects, outside, properties
+from .graph import Graph, trusted, value_of
 from .kb import KB
 from .model import ReviewError, catalog, check_references, check_schema, load, save
 from .report import map_data, render, tables
@@ -26,6 +26,9 @@ def describe(result):
     print(f"threats: {status['open']} open, {status['conditional']} conditional, {status['assumed']} assumed, "
           f"{status['mitigated']} covered; facts known {s['facts']['known']}/{s['facts']['total']}; "
           f"questions {len(result['questions'])}")
+    top = s["headline"]
+    print(f"critical: {top['confirmed_critical']} confirmed, {top['possible_critical']} possible; "
+          f"{top['settle']} answers settle the possible ones")
 
 
 def locate(review, cat, key):
@@ -42,17 +45,23 @@ def locate(review, cat, key):
 
 
 def holders(review, cat, key):
-    """Every fact dictionary an answer is written to: a connection's hops, but none it shares with another."""
+    """(the fact dictionary an answer is written to, the property, later hops it may correct, is it a connection).
+
+    An answer about a connection is kept on its first hop. It only ever writes further along to replace a "none"
+    on a hop of an unforked connection that no other connection uses, so that an answer about one path cannot
+    overwrite, or leave copies behind on, another.
+    """
     object_id, _, name = key.rpartition(".")
     if name == "encryption_in_transit":
         segments = Graph(review, cat["classes"]).segments()
         own = [s for s in segments if s["fact_id"] == object_id]
-        shared = {h for s in segments if s["fact_id"] != object_id for h in s["hops"]}
-        hops = [object_id] + [h for s in own for h in s["hops"] if h != object_id and h not in shared]
         if own:
-            return [locate(review, cat, f"{h}.{name}")[0] for h in dict.fromkeys(hops)], name
+            shared = {h for s in segments if s["fact_id"] != object_id for h in s["hops"]}
+            later = [h for h in own[0]["hops"][1:] if h not in shared] if len(own) == 1 else []
+            of = lambda hop: locate(review, cat, f"{hop}.{name}")[0]
+            return of(object_id), name, [of(h) for h in later], True
     facts, name = locate(review, cat, key)
-    return [facts], name
+    return facts, name, [], False
 
 
 def set_objective(review, cat, name, raw):
@@ -69,9 +78,14 @@ def set_answer(review, cat, key, raw=None, note=None, waiting=False, not_applica
         if waiting or not_applicable is not None:
             raise ReviewError([f"{key}: give a value"])
         return set_objective(review, cat, key.split(".", 1)[1], raw)
-    targets, name = holders(review, cat, key)
+    target, name, later, connection = holders(review, cat, key)
     if waiting:  # asked somebody: stays unknown, and moves to the end of the queue
-        fact = {"status": "unknown", "source": "user", "evidence": {"note": note or "asked, waiting for an answer"}}
+        asked = note or "asked, waiting for an answer"
+        claim = target.get(name)
+        if value_of(claim) is not None and not trusted(claim):  # what a document says stays, marked as asked about
+            target[name] = {**claim, "asked": asked}
+            return
+        fact = {"status": "unknown", "source": "user", "evidence": {"note": asked}}
     elif not_applicable is not None:
         fact = {"status": "not_applicable", "source": "user", "reason": not_applicable}
     else:
@@ -81,8 +95,11 @@ def set_answer(review, cat, key, raw=None, note=None, waiting=False, not_applica
                 "confirmed_by_user": True}
         if note:
             fact["evidence"] = {"note": note}
-    for facts in targets:
-        facts[name] = dict(fact)
+    target[name] = {**fact, "whole_connection": True} if connection else dict(fact)
+    if value_of(fact) not in (None, "none"):
+        for facts in later:
+            if value_of(facts.get(name)) == "none":
+                facts[name] = dict(fact)
 
 
 def editable(graph, cat):
@@ -108,6 +125,7 @@ def editable(graph, cat):
     targets = [(o, properties(cat, o, graph)) for o in objects(graph)]
     targets += [({"id": a["id"], "on": "asset", "source": a, "names": {"name": a["name"]}},
                  cat["properties"]["data_asset"]) for a in graph.assets.values()]
+    targets += list(outside(graph, cat))
     for obj, definitions in targets:
         for name, d in definitions.items():
             fact = fact_of(graph, obj, name)
@@ -165,8 +183,9 @@ def _apply(args, review, cat, before):
         if args.question.startswith("objectives."):
             removed = review["objectives"].pop(args.question.split(".", 1)[1], None) is not None
         else:
-            targets, name = holders(review, cat, args.question)
-            removed = any([facts.pop(name, None) is not None for facts in targets])
+            target, name, later, _ = holders(review, cat, args.question)
+            said = [target, *[f for f in later if (f.get(name) or {}).get("source") == "user"]]
+            removed = any([facts.pop(name, None) is not None for facts in said])
         if not removed:
             raise ReviewError([f"{args.question} is already unknown"])
         review["call_facts"] = {k: v for k, v in review.get("call_facts", {}).items() if v}

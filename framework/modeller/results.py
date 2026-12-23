@@ -111,12 +111,26 @@ def attack_paths(graph, found):
         restriction = graph.elements[element].get("facts", {}).get("network_restriction")
         return value_of(restriction) == "callers_only" and trusted(restriction)
 
+    def borrowed(target, threats_found):
+        """Using a leaked password from outside: not confirmed while nobody has said who else the target accepts."""
+        move = step("attacker", target, threats_found)
+        element = graph.elements[target]
+        restriction = element.get("facts", {}).get("network_restriction")
+        if element["class"] == "data_store" and not trusted(restriction) and not excluded(restriction):
+            move = {**move, "sure": None, "confirmed": False, "proof": None}
+        return move
+
     def step(source, target, threats_found=(), how=""):
+        """One move. "worst" is the weakness that could be worst, "proof" the worst one the facts confirm."""
         if not threats_found:
-            return {"from": source, "to": target, "band": None, "threat": None, "how": how, "confirmed": False}
-        best = max(threats_found, key=lambda t: (BANDS.index(t["range"][1]), t["status"] == "open", t["score"]))
-        return {"from": source, "to": target, "band": best["range"][1], "threat": best["id"],
-                "how": best["title"], "confirmed": best["status"] == "open"}
+            return {"from": source, "to": target, "band": None, "sure": None, "threat": None, "how": how,
+                    "confirmed": False, "proof": None}
+        best = max(threats_found, key=lambda t: (BANDS.index(t["range"][1]), t["floor"] is not None, t["score"]))
+        known = [t for t in threats_found if t["floor"]]
+        proof = max(known, key=lambda t: (BANDS.index(t["floor"]), BANDS.index(t["range"][1]), t["score"])) if known else None
+        return {"from": source, "to": target, "band": best["range"][1], "sure": proof["floor"] if proof else None,
+                "threat": best["id"], "how": best["title"], "confirmed": bool(proof),
+                "proof": {"threat": proof["id"], "how": proof["title"], "band": proof["range"][1]} if proof else None}
 
     @lru_cache(maxsize=None)
     def moves(node, state):
@@ -193,7 +207,7 @@ def attack_paths(graph, found):
         elif grant == "admin_store" or (t["rule"] == "public-store" and where in graph.elements):
             direct["Attacker"].append((where, step("attacker", where, [t]), "use"))
         elif grant == "secret":  # a leaked password lets its holder ask for whatever the workload may ask for
-            direct["Attacker"] += [(c["target"], step("attacker", c["target"], [t]), "use")
+            direct["Attacker"] += [(c["target"], borrowed(c["target"], [t]), "use")
                                    for c in calls_from.get(where, [])
                                    if (c["target"] in holds or role(c["target"]) == "compute") and not fenced(c["target"])]
         elif grant == "cloud" and t["value"] in ("static_keys", None):  # keys that leave the workload work from anywhere
@@ -203,36 +217,70 @@ def attack_paths(graph, found):
             entries[who] = (who, starts)
 
     levels = {i: graph.data_level(graph.assets_of(i))[0] for i in holds}
-    best = {}
-    for entry, (label, starts) in entries.items():
-        for floor in range(len(BANDS) - 1, -1, -1):
-            strong = lambda s: s is None or s["band"] is None or BANDS.index(s["band"]) >= floor
-            queue, seen = [], set()
-            for target, first, state in starts:
-                if strong(first):
-                    nodes = (entry,) if first is None else ("attacker", target)
-                    queue.append((target, state, bool(first and first["threat"]), nodes, () if first is None else (first,)))
-            position = 0
-            while position < len(queue):
-                node, state, exploited, nodes, steps = queue[position]
-                position += 1
-                if node in holds and exploited and levels[node] != "public" and (entry, node) not in best:
-                    weak = [s for s in steps if s["threat"]]
-                    best[entry, node] = {
-                        "id": f"{entry}>{'>'.join(nodes[1:])}", "nodes": list(nodes),
-                        "names": [label if n in ("attacker", entry) and i == 0 else name(n) for i, n in enumerate(nodes)],
-                        "steps": list(steps), "data": levels[node], "rating": min((s["band"] for s in weak), key=BANDS.index),
-                        "confirmed_steps": sum(s["confirmed"] for s in weak), "exploit_steps": len(weak)}
-                if len(steps) >= MAX_HOPS:
-                    continue
-                for target, move, new_state in moves(node, state):
-                    used = exploited or bool(move["threat"])
-                    key = (target, new_state, used)
-                    if key not in seen and target not in nodes and target in graph.elements and strong(move):
-                        seen.add(key)
-                        queue.append((target, new_state, used, nodes + (target,), steps + (move,)))
-    ranked = sorted(best.values(), key=lambda p: (-BANDS.index(p["rating"]), -p["confirmed_steps"], len(p["nodes"]), p["id"]))
-    return ranked[:SHOWN_PATHS], len(ranked)
+    view = graph.vouched_view()
+
+    def known_stake(element):
+        """Vouched-for facts alone show there is something to lose there."""
+        level, _, low = view.data_level(view.assets_of(element))
+        return low >= 1 if level == "unknown" else level != "public"
+
+    def search(proven):
+        """The shortest way to each holding of data at the highest band: over possible, or over confirmed, weaknesses."""
+        best = {}
+        band = (lambda s: s["sure"]) if proven else (lambda s: s["band"])
+        for entry, (label, starts) in entries.items():
+            # an unknown caller that only an unsettled route suggests confirms nothing
+            guessed = entry in graph.elements and not view.external(entry)
+            if proven and guessed:
+                continue
+            for floor in range(len(BANDS) - 1, -1, -1):
+                strong = lambda s: s is None or s["band"] is None or (band(s) is not None and BANDS.index(band(s)) >= floor)
+                queue, seen = [], set()
+                for target, first, state in starts:
+                    if strong(first):
+                        nodes = (entry,) if first is None else ("attacker", target)
+                        queue.append((target, state, bool(first and first["threat"]), nodes, () if first is None else (first,)))
+                position = 0
+                while position < len(queue):
+                    node, state, exploited, nodes, steps = queue[position]
+                    position += 1
+                    if node in holds and exploited and levels[node] != "public" and (entry, node) not in best \
+                            and (not proven or known_stake(node)):
+                        if proven:      # tell the path by the weaknesses that confirm it
+                            steps = tuple({**s, **s["proof"]} if s["threat"] else s for s in steps)
+                        weak = [s for s in steps if s["threat"]]
+                        sure = bool(weak) and all(s["sure"] for s in weak) and known_stake(node) and not guessed
+                        best[entry, node] = {
+                            "id": f"{entry}>{'>'.join(nodes[1:])}", "nodes": list(nodes),
+                            "names": [label if n in ("attacker", entry) and i == 0 else name(n) for i, n in enumerate(nodes)],
+                            "steps": [{k: v for k, v in s.items() if k != "proof"} for s in steps], "data": levels[node],
+                            "rating": min((s["band"] for s in weak), key=BANDS.index),
+                            "confirmed_steps": sum(s["confirmed"] for s in weak), "exploit_steps": len(weak),
+                            # proven only when every weakness on the way is: a path is as sure as its least sure step
+                            "sure": min((s["sure"] for s in weak), key=BANDS.index) if sure else None}
+                    if len(steps) >= MAX_HOPS:
+                        continue
+                    for target, move, new_state in moves(node, state):
+                        used = exploited or bool(move["threat"])
+                        key = (target, new_state, used)
+                        if key not in seen and target not in nodes and target in graph.elements and strong(move):
+                            seen.add(key)
+                            queue.append((target, new_state, used, nodes + (target,), steps + (move,)))
+        return best
+
+    level_of = lambda band: BANDS.index(band) if band else -1
+    found_paths = {p["id"]: p for p in search(proven=False).values()}
+    for p in search(proven=True).values():
+        other = found_paths.get(p["id"])
+        if other is None or level_of(p["sure"]) > level_of(other["sure"]):
+            # keep the surer telling of the route, and the worst it could be
+            found_paths[p["id"]] = {**p, "rating": max(p["rating"], (other or p)["rating"], key=level_of)}
+    order = lambda p: (-level_of(p["rating"]), -level_of(p["sure"]), -p["confirmed_steps"], len(p["nodes"]), p["id"])
+    ranked = sorted(found_paths.values(), key=order)
+    # confirmed paths keep up to half of the places, so that possible ones cannot push them off the list
+    kept = sorted((p for p in ranked if p["sure"]), key=lambda p: (-level_of(p["sure"]), order(p)))[:SHOWN_PATHS // 2]
+    kept += [p for p in ranked if p not in kept][:SHOWN_PATHS - len(kept)]
+    return sorted(kept, key=order), len(ranked)
 
 
 def role_of(graph, element_id):
@@ -256,6 +304,12 @@ def not_assessed(graph, cat, found, paths_total):
             add(i, b["name"], f"No rule for a {b['type'].replace('_', ' ')} boundary itself")
     if paths_total > SHOWN_PATHS:
         add("attack-paths", "Attack paths", f"Only the {SHOWN_PATHS} highest rated of {paths_total} are shown")
+    for i, a in graph.assets.items():
+        for prop in cat["properties"]["data_asset"]:
+            fact = a.get("facts", {}).get(prop)
+            if excluded(fact):
+                treated = {"classification": "; treated as confidential", "availability_need": "; treated as high"}.get(prop, "")
+                add(i, a["name"], f"{prop.replace('_', ' ')} marked not applicable: {fact.get('reason')}{treated}")
     for obj in objects(graph):
         for prop in cat["properties"].get(obj["kind"], {}):
             fact = fact_of(graph, obj, prop)
@@ -299,6 +353,17 @@ def coverage(graph, cat):
     return {"known": known, "total": total}
 
 
+def headline(found, questions):
+    """What the facts confirm, what they still allow, and how many answers separate the two."""
+    live = [t for t in found if t["status"] in LIVE]
+    possible = [t for t in live if t["range"][1] == "Critical" and t["floor"] != "Critical"]
+    asked = {q["id"] for q in questions if q["type"] != "design"}
+    return {"confirmed": {b: sum(t["floor"] == b for t in live) for b in BANDS[::-1]},
+            "confirmed_critical": sum(t["floor"] == "Critical" for t in live),
+            "possible_critical": len(possible),
+            "settle": len({key for t in possible for key in t["decides"]} & asked)}
+
+
 def analyse(review, cat, kb):
     check_schema(review)
     graph = Graph(review, cat["classes"])
@@ -319,6 +384,7 @@ def analyse(review, cat, kb):
         "facts": coverage(graph, cat),
     }
     paths, paths_total = attack_paths(graph, found)
+    summary["headline"] = headline(found, open_questions)
     result = {"review": review["review"], "summary": summary, "threats": found, "questions": open_questions,
               "resolved": resolved, "controls": controls(graph, found), "mitigations": mitigations(found, names),
               "attack_paths": paths, "not_assessed": not_assessed(graph, cat, found, paths_total), "names": names}

@@ -9,6 +9,9 @@ BANDS = risk.BANDS
 CLOSED, WEAKER = 0.5, 1
 EXPOSURE_WORDS = {"internet": "reachable from the internet", "partner": "reachable indirectly or by a partner",
                   "internal": "needs access inside", "isolated": "isolated"}
+CALLERS = {"none": "callers are not authenticated", "single": "callers use one factor", "strong": "callers use strong authentication"}
+REACH_IF = {"internet": "it is reachable from the internet", "partner": "it is reachable indirectly or by a partner",
+            "internal": "the attacker already has access inside", "isolated": "it stays isolated"}
 
 
 def short_label(definition, value):
@@ -39,8 +42,9 @@ def objects(graph):
         if e.get("in_scope", True) is False:
             continue
         types = graph.types(i)
-        authn, authn_keys = graph.authn(i)
+        authn, authn_keys, authn_options = graph.authn(i)
         yield {"id": i, "on": "element", "kind": e["class"], "class": e["class"], "types": types, "source": e,
+               "entry": i in graph.entries and graph._placed(i) != "internet", "authn_options": authn_options,
                "exposure": exposure[i], "receives_data": graph.receives_data(i), "consumes": graph.consumes(i),
                "human": e["class"] == "actor", "multi_tenant": multi_tenant, "assets": graph.assets_of(i),
                "authn": authn, "authn_keys": authn_keys, "elements": [i], "names": {"name": e["name"]},
@@ -62,18 +66,34 @@ def objects(graph):
     for i, c in graph.calls.items():
         origin, target = graph.elements[c["origin"]], graph.elements[c["target"]]
         auth = graph.call_fact(i, "authentication")
+        waived = excluded(auth)         # "does not apply": no question to wait for
         known = value_of(auth)
         if known != "none" and not trusted(auth):
             known = None
+        pending = graph.implied_pending(i)
         external = graph.external(c["origin"])
         yield {"id": i, "on": "call", "kind": "call", "origin": "external" if external else "internal",
                "source": c, "exposure": graph.zone(c["origin"]) if external else behind(exposure[c["origin"]]),
                "assets": graph.assets_of(c["target"]) | c["data"],
-               "authn": "unknown" if known is None else STRENGTH[known],
-               "authn_keys": [f"{i}.authentication"] if known is None else [],
+               "authn": "single" if waived else "unknown" if known is None or pending else STRENGTH[known],
+               "authn_keys": [] if waived else [pending] if pending else [f"{i}.authentication"] if known is None else [],
+               "pending": pending,
                "elements": [c["origin"], *c["via"], c["target"]], "via": c["via"],
                "names": {"origin": graph.caller_name(c["origin"]), "target": target["name"]},
                "services": [target.get("service")], "k8s": False}
+
+
+REACH_FACTS = ("reachable_from", "access_policy", "network_restriction")
+
+
+def outside(graph, cat):
+    """Out-of-scope elements, with the facts of theirs that decide how things in scope can be reached."""
+    for i, e in graph.elements.items():
+        if e.get("in_scope", True) is False:
+            definitions = cat["properties"].get(e["class"], {})
+            yield ({"id": i, "on": "element", "kind": e["class"], "class": e["class"], "source": e,
+                    "names": {"name": e["name"]}},
+                   {n: definitions[n] for n in REACH_FACTS if n in definitions})
 
 
 def fact_of(graph, obj, name):
@@ -96,7 +116,7 @@ def properties(cat, obj, graph):
         when = definition.get("when", {})
         if "component_types" in when and not obj.get("types", set()) & set(when["component_types"]):
             continue
-        if any(when.get(flag) and not obj.get(flag) for flag in ("receives_data", "consumes", "human", "multi_tenant")):
+        if any(when.get(flag) and not obj.get(flag) for flag in ("receives_data", "consumes", "human", "multi_tenant", "entry")):
             continue
         if when.get("exposed") and obj["exposure"] == "internal":
             continue
@@ -123,6 +143,8 @@ def _matches(rule, obj):
     if "component_types" in where and not obj["types"] & set(where["component_types"]):
         return False
     if where.get("exposed") and obj["exposure"] == "internal":
+        return False
+    if "has_members" in where and not obj["has"] & set(where["has_members"]):
         return False
     return all(obj.get(flag) for flag in ("receives_data", "consumes") if where.get(flag))
 
@@ -169,21 +191,37 @@ def _weight(results):
 
 
 def assess(score, values, variables, base):
-    """Worst case (the headline), range, the facts behind the worst case, and what each fact changes."""
+    """The worst case (the headline), the range, what each fact changes, and what could show it is less bad.
+
+    The last two results name the factors, and whether the property itself, that can take some worst case
+    below the headline band: they are what has to be found out to settle the threat.
+    """
     names = list(variables)
-    cases = []
+    cases = {}
     for value in values:
         for combo in product(*[variables[n][1] for n in names]):
             factors = {**base, **dict(zip(names, combo))}
-            cases.append((score(value, factors), value, factors))
-    head, worst, factors = max(cases, key=lambda c: _rank(c[0]))
-    bands = [BANDS.index(c[0]["band"]) for c in cases]
+            cases[value, combo] = score(value, factors), factors
+    # among equally bad cases, explain the one with the most sensitive data
+    stake = lambda f: LEVELS.index(f["data"]) if f.get("data") in LEVELS else -1
+    (worst, _), (head, factors) = max(cases.items(), key=lambda c: (_rank(c[1][0]), stake(c[1][1])))
+    rank = {key: BANDS.index(result["band"]) for key, (result, _) in cases.items()}
+    top = BANDS.index(head["band"])
     spread = {}
     for factor, (keys, options) in variables.items():
         seen = [score(worst, {**factors, factor: o}) for o in options]
         for key in keys:
             spread[key] = max(spread.get(key, 0), _weight(seen))
-    return head, worst, factors, (BANDS[min(bands)], BANDS[max(bands)]), spread
+    lowering, by_value = set(), False
+    for (value, combo), band in rank.items():
+        if band != top:
+            continue
+        for i, name in enumerate(names):
+            if any(rank[value, combo[:i] + (o,) + combo[i + 1:]] < top for o in variables[name][1]):
+                lowering.add(name)
+        by_value = by_value or any(rank[v, combo] < top for v in values)
+    bands = (BANDS[min(rank.values())], BANDS[max(rank.values())])
+    return head, worst, factors, bands, spread, lowering, by_value
 
 
 def _compensation(rule, obj, graph, cat, by_id):
@@ -211,6 +249,8 @@ def _compensation(rule, obj, graph, cat, by_id):
             if item["property"] not in properties(cat, other, graph):
                 continue
             fact = fact_of(graph, other, item["property"])
+            if excluded(fact):
+                continue
             if value_of(fact) is None or not trusted(fact):
                 unknown.append(f"{element}.{item['property']}")
                 possible.append(item["strength"])
@@ -226,15 +266,90 @@ def _compensation(rule, obj, graph, cat, by_id):
     return "none", found, [], None
 
 
-def _why(head, level, mode):
+def _why(head, factors, mode, assumed, open_data, waived=False):
+    """Likelihood and impact in words. `assumed` holds what the worst case takes for granted, by factor name.
+
+    open_data: how sensitive the data is has not been settled, so it is only mentioned as an assumption.
+    Nothing assumed is stated as fact, and that includes how it can be reached.
+    """
+    level = factors["data"]
     stake = ""
-    if level != "unknown":
-        stake = f" (availability need {NEEDS[LEVELS.index(level)]})" if mode == "availability" else f" ({level} data)"
-    return (f"likelihood {head['likelihood']:g} of 4 ({EXPOSURE_WORDS[head['exposure']]}), "
-            f"impact {head['impact']} of 4{stake}")
+    if level != "unknown" and not open_data:
+        stake = f"availability need {NEEDS[LEVELS.index(level)]}" if mode == "availability" else f"{level} data"
+        if waived:
+            stake = f"taken as {stake}: its label was marked not applicable"
+        stake = f" ({stake})"
+    reach = "" if "exposure" in assumed else f" ({EXPOSURE_WORDS[head['exposure']]})"
+    out = f"likelihood {head['likelihood']:g} of 4{reach}, impact {head['impact']} of 4{stake}"
+    words = []
+    if "exposure" in assumed:
+        words.append(REACH_IF[head["exposure"]])
+    if "value" in assumed:
+        words.append(assumed["value"])
+    if "data" in assumed and level != "unknown":
+        words.append(f"the need for availability is {NEEDS[LEVELS.index(level)]}" if mode == "availability"
+                     else f"the data is {level}")
+    if "authn" in assumed:
+        words.append(CALLERS[factors["authn"]])
+    if "compensating" in assumed:
+        words.append("no compensating control is in place" if factors["compensating"] == "none"
+                     else "the compensating control is only partial")
+    if words:
+        listed = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+        out += f". Worst case, if {listed}"
+    return out
+
+
+def _unsettled_exposure(graph):
+    """The facts about who can reach what that nobody has vouched for."""
+    loose = lambda holder, name: not trusted(holder.get("facts", {}).get(name)) and not excluded(holder.get("facts", {}).get(name))
+    routes = {f"{i}.internet_route" for i, b in graph.boundaries.items() if b["type"] == "subnet" and loose(b, "internet_route")}
+    stores = {f"{i}.network_restriction" for i, e in graph.elements.items()
+              if e["class"] == "data_store" and loose(e, "network_restriction")}
+    callers = {f"{i}.reachable_from" for i in graph.entries if loose(graph.elements[i], "reachable_from")}
+    return routes | stores | callers
 
 
 def threats(graph, cat, kb):
+    """Every threat, with the band the vouched-for facts prove in "floor"."""
+    out = _threats(graph, cat, kb)
+    # A document's claim, or an exposure nobody has ruled out, may raise the worst case but confirms nothing:
+    # score again without them, keep the lower band, say what is assumed and name what would settle it.
+    view = graph.vouched_view()
+    proven = {t["id"]: t for t in _threats(view, cat, kb)}
+    for t in out:
+        head, factors, mode, assumed, open_data, waived = t.pop("basis")
+        other = proven.get(t["id"])
+        if other:
+            their_head, their_factors, _, _, their_open_data, _ = other["basis"]
+            exposed = head["exposure"] != their_head["exposure"]
+            # settled here but not among the vouched-for facts: somebody's claim about the data is behind it
+            if factors["data"] != "unknown" and (factors["data"] != their_factors["data"] or their_open_data and not open_data):
+                assumed["data"], open_data = True, True
+        else:
+            exposed = True
+        if exposed:
+            assumed["exposure"] = True
+        t["why"] = _why(head, factors, mode, assumed, open_data, waived)
+        if not t["floor"]:
+            continue
+        floor = min(t["floor"], other["range"][0], key=BANDS.index) if other else None
+        # does the worst case rest on something that only the unvouched view has?
+        leans = not other or BANDS.index(other["range"][1]) < BANDS.index(t["range"][1])
+        if floor == t["floor"] and not leans:
+            continue
+        extra = set(other["decides"]) if other else set()
+        if leans or exposed or any(graph.exposure(e) != view.exposure(e) for e in t["elements"] if e in graph.elements):
+            extra |= _unsettled_exposure(graph)
+        for key in extra:
+            gap = 2 ** BANDS.index(t["range"][1]) - 2 ** BANDS.index(floor or BANDS[0])
+            t["spread"][key] = max(t["spread"].get(key, 0), gap)
+        t["decides"], t["needs"] = sorted(set(t["decides"]) | extra), sorted(t["spread"])
+        t["floor"], t["range"] = floor, (floor or t["range"][0], t["range"][1])
+    return out
+
+
+def _threats(graph, cat, kb):
     every = list(objects(graph))
     by_id = {o["id"]: o for o in every if o["on"] == "element"}
     decisions = {d["threat"]: d for d in graph.review.get("decisions", [])}
@@ -270,27 +385,39 @@ def threats(graph, cat, kb):
                     variables["data"] = (open_facts, LEVELS[low:])
             base["data"] = level
             if base["authn"] == "unknown" and prop != "authentication" and "authn" not in rule.get("context", {}):
-                variables["authn"] = (obj["authn_keys"], ["none", "single", "strong"])
+                variables["authn"] = (obj["authn_keys"], obj.get("authn_options", ["none", "single", "strong"]))
             state, compensating, comp_keys, strength = _compensation(rule, obj, graph, cat, by_id)
             base["compensating"] = state
             if state == "unknown":
                 variables["compensating"] = (comp_keys, ["none", strength])
 
-            sure = value is not None and trusted(fact)
+            pending = obj.get("pending") if prop == "authentication" else None   # guaranteed only if the policy allows
+            sure = value is not None and trusted(fact) and not pending
             if value is None:
                 status, values = "conditional", allowed
             elif value in rule["ok"]:
                 status, values = ("mitigated", [value]) if sure else ("assumed", allowed)
-            else:
-                status, values = "open", [value]
+            else:           # an unsafe claim is open, but it does not rule out something worse
+                status, values = "open", [value] if sure else allowed
             score = lambda v, f: _score(rule, v, f, critical)
-            head, worst, factors, band_range, spread = assess(score, values, variables, base)
+            head, worst, factors, band_range, spread, lowering, by_value = assess(score, values, variables, base)
             if status == "assumed":  # the range runs from "the drawing is right" to the worst answer
                 proven = score(value, factors)["band"]
                 band_range = (min(band_range[0], proven, key=BANDS.index), band_range[1])
-            prop_key = key_of(obj, prop)
+            prop_key = pending or key_of(obj, prop)
             if not sure:
                 spread[prop_key] = _weight([score(v, factors) for v in allowed])
+            definition = cat["properties"][obj["kind"]][prop]
+            assumed = {name: True for name in lowering}
+            decides = {key for name in lowering for key in variables[name][0]}
+            if not sure and (by_value or status == "open"):     # an unsafe value from a drawing needs confirming too
+                decides.add(prop_key)
+                said = ", as the drawing says" if status == "open" and worst == value else ""
+                assumed["value"] = f"{prop.replace('_', ' ')} is “{short_label(definition, worst)}”{said}"
+                if pending:
+                    assumed["value"] = "the access policy lets anyone in"
+                if "exposure" in rule.get("context_by_value", {}).get(worst, {}):
+                    assumed["exposure"] = True      # how it is reached follows from the answer
 
             identifier = f"{rule['id']}:{obj['id']}"
             decision = decisions.get(identifier)
@@ -306,11 +433,15 @@ def threats(graph, cat, kb):
                 "id": identifier, "rule": rule["id"], "stride": list(rule["stride"]),
                 "title": rule["title"].format(**obj["names"]), "on": obj["id"], "kind": obj["on"],
                 "elements": obj["elements"], "status": status, "property": prop, "key": prop_key, "value": value,
-                "value_label": short_label(cat["properties"][obj["kind"]][prop], value),
+                "value_label": short_label(definition, value),
                 "fact": fact, "inferred": value is not None and not sure,
                 "severity": rule["severity"], "band": head["band"], "score": head["score"], "range": band_range,
-                "why": _why(head, factors["data"], mode), "rules_fired": head["rules"], "spread": spread,
-                "needs": sorted(spread), "grants": rule.get("grants"), "control": rule["control"],
+                # the band that known facts prove, as opposed to what missing ones still allow
+                "floor": band_range[0] if status == "open" and sure else None,
+                "basis": (head, factors, mode, assumed, "data" in variables,
+                          mode != "none" and graph.waived(obj["assets"], mode == "availability")),
+                "rules_fired": head["rules"], "spread": spread,
+                "needs": sorted(spread), "decides": sorted(decides), "grants": rule.get("grants"), "control": rule["control"],
                 "compensating": compensating, "mitigation": rule["mitigation"].format(**obj["names"]),
                 "recommend": rule["recommend"], "effort": rule["effort"],
                 "after": score(rule["recommend"], factors)["band"],
@@ -329,7 +460,7 @@ def threats(graph, cat, kb):
 def _question(key, kind, obj, prop, text, why, ask, values=None, **extra):
     return {"id": key, "type": kind, "object": obj, "property": prop, "text": text, "why": why, "ask": ask,
             "values": values, "priority": 0, "threats": [], "best": None, "worst": None, "waiting": None,
-            "similar": [], **extra}
+            "similar": [], "tier": 3, "settles": 0, **extra}
 
 
 def _design_questions(graph):
@@ -405,6 +536,9 @@ def questions(graph, cat, found):
     targets = [(o, properties(cat, o, graph)) for o in objects(graph)]
     targets += [({"id": a["id"], "on": "asset", "kind": "data_asset", "source": a, "names": {"name": a["name"]}},
                  cat["properties"]["data_asset"]) for a in graph.assets.values()]
+    needed = {key for t in found if t["status"] != "dismissed" for key in t["decides"]}
+    targets += [(obj, {n: d for n, d in definitions.items() if f"{obj['id']}.{n}" in needed})
+                for obj, definitions in outside(graph, cat)]
     for obj, definitions in targets:
         for name, d in definitions.items():
             fact = fact_of(graph, obj, name)
@@ -424,7 +558,8 @@ def questions(graph, cat, found):
                 value = ", ".join(fact["value"]) if isinstance(fact["value"], list) else fact["value"]
                 label = short_label(d, fact["value"])
                 out[key] = _question(key, "confirm", obj["id"], name,
-                                     f"{text} The document suggests: {label}. Is that right?", why, d["ask"], d["values"])
+                                     f"{text} The document suggests: {label}. Is that right?", why, d["ask"], d["values"],
+                                     waiting=fact.get("asked"), group=f"confirm:{key}")
     for t in found:
         if t["status"] == "dismissed":
             continue
@@ -438,13 +573,24 @@ def questions(graph, cat, found):
                 q["worst"] = t["range"][1]
             if q["best"] is None or BANDS.index(t["range"][0]) < BANDS.index(q["best"]):
                 q["best"] = t["range"][0]
+    live = [t for t in found if t["status"] in ("open", "conditional", "assumed")]
+    for tier, band in ((1, "Critical"), (2, "High")):  # the facts that decide the Criticals, then the Highs
+        for t in live:
+            if t["range"][1] != band or t["floor"] == band:
+                continue
+            for key in t["decides"]:
+                q = out.get(key)
+                if q and q["tier"] >= tier:
+                    q["tier"] = tier
+                    q["settles"] += 1
     for name, d in cat["properties"]["objectives"].items():
         if name not in graph.objectives:  # PASTA stage 1 comes first
             key = f"objectives.{name}"
             out[key] = _question(key, "missing", "objectives", name, d["question"], d["why"], d["ask"], d["values"], group=key)
             out[key]["priority"] = 10 ** 6
-    ranked = sorted(out.values(), key=lambda q: (bool(q["waiting"]), -q["priority"], -BANDS.index(q["worst"] or "Info"),
-                                                 -len(q["threats"]), q["id"]))
+            out[key]["tier"] = 1
+    ranked = sorted(out.values(), key=lambda q: (bool(q["waiting"]), q["tier"], -q["priority"],
+                                                 -BANDS.index(q["worst"] or "Info"), -len(q["threats"]), q["id"]))
     for q in ranked:  # the same question about another object can be answered in one go
         if q["type"] == "missing" and q["object"] not in graph.assets:
             q["similar"] = [o["id"] for o in ranked

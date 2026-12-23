@@ -410,6 +410,12 @@
           "evidence": {
             "$ref": "#/$defs/evidence"
           },
+          "asked": {
+            "type": "string"
+          },
+          "whole_connection": {
+            "type": "boolean"
+          },
           "confirmed_by_user": {
             "type": "boolean"
           },
