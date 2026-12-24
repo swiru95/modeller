@@ -97,6 +97,14 @@ async function check() {
   step('a proposal waits, is kept, and becomes a threat');
   assert.deepStrictEqual([...new Set(state.view.parts.map((p) => p.kind))], ['element', 'boundary', 'data', 'flow']);
 
+  // the AI step as the extension runs it: ask the model aside, then file what it returns
+  const before_ai = state.view.process.proposals.length;
+  assert.ok(state.view.models.some((m) => m.name === process.env.TM_AI_MODEL), 'the test model is offered');
+  assert.ok(await vscode.commands.executeCommand('threatModel.runAI', 'challenge', process.env.TM_AI_MODEL));
+  assert.ok(state.view.process.proposals.length > before_ai, 'findings were filed');
+  assert.ok(state.view.process.proposals.slice(before_ai).every((p) => p.state === 'proposed' && p.source === 'ai'));
+  step(`run AI step: ${state.view.process.proposals.length - before_ai} finding(s) from ${process.env.TM_AI_MODEL} wait for a person`);
+
   await vscode.commands.executeCommand('threatModel.reveal', { target: 'order-api' });
   await pause('docked');
 

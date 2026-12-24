@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -172,7 +173,8 @@ JSON: {{"boundaries":[{{"id","type","name","parent"}}],
 ids: lower case letters, digits, - and _. boundary types: {cat['classes']['boundary_types']}. element classes: {list(cat['classes']['classes'])}.
 component_types: {_component_types()}. service looks like "aws:rds". flow type: request or telemetry; the source starts the call.
 data_direction: source_to_target, target_to_source or both. relation types: stores, processes, authenticates_as, has_permission,
-manages, hosted_on, depends_on, part_of, protected_by, logs_to (stores and processes point at a data asset).
+manages, hosted_on, depends_on, part_of, protected_by, logs_to. A relation joins two elements; only stores and processes point
+at a data asset. Never point a relation at a boundary: the element's "boundary" already says where it is.
 A fact is {{"value":..., "evidence":{{"quote":"the exact words from a document"}}}}; for something seen in an image use
 {{"evidence":{{"note":"what in the picture shows it"}}}}. Give a fact only when the material says it. Allowed properties and values
 by element class, flow, data_asset and boundary type: {json.dumps(properties, ensure_ascii=False)}"""
@@ -220,6 +222,16 @@ def _claude(entry):
     return shutil.which(given) or next((str(p) for p in usual if given == "claude" and p.is_file()), given)
 
 
+def _key(entry):
+    """The API key, from a file or an environment variable named in the user's own models file."""
+    if entry.get("api_key_file"):
+        try:
+            return pathlib.Path(entry["api_key_file"]).expanduser().read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as error:
+            raise ReviewError([f"cannot read the key file {entry['api_key_file']}: {type(error).__name__}"]) from error
+    return os.environ.get(entry["api_key_env"], "") if entry.get("api_key_env") else ""
+
+
 def call(entry, system, user, images=()):
     """The model's reply as text. No tools are offered to it, on any backend."""
     if entry["kind"] == "command":
@@ -248,30 +260,59 @@ def call(entry, system, user, images=()):
     content = user if not images else [{"type": "text", "text": user}] + [
         {"type": "image_url", "image_url": {"url": f"data:{media};base64,{base64.b64encode(data).decode()}"}}
         for _, media, data in images]
+    return _chat(entry, system, content)
+
+
+def _chat(entry, system, content):
+    """One request to an OpenAI-compatible server, asking for JSON where the server can insist on it."""
     headers = {"Content-Type": "application/json"}
-    if entry.get("api_key_env"):
-        headers["Authorization"] = f"Bearer {os.environ.get(entry['api_key_env'], '')}"
-    request = urllib.request.Request(entry["base_url"].rstrip("/") + "/chat/completions", headers=headers, data=json.dumps(
-        {"model": entry["model"], "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}).encode())
+    key = _key(entry)
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    body = {"model": entry["model"], "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
+    if entry.get("max_tokens"):
+        body["max_tokens"] = entry["max_tokens"]
     handlers = [_NoRedirect()] + ([urllib.request.ProxyHandler({})] if entry.get("self_hosted") else [])
+    opener, where = urllib.request.build_opener(*handlers), entry["base_url"]
+
+    def send():
+        request = urllib.request.Request(where.rstrip("/") + "/chat/completions", headers=headers, data=json.dumps(body).encode())
+        with opener.open(request, timeout=TIMEOUT) as response:
+            return json.load(response)
+
     try:
-        with urllib.request.build_opener(*handlers).open(request, timeout=TIMEOUT) as response:
-            reply = json.load(response)["choices"][0]["message"]["content"]
+        try:
+            answer = send()
+        except urllib.error.HTTPError as error:
+            if error.code not in (400, 422):
+                raise
+            del body["response_format"]     # this server does not know the setting
+            answer = send()
+        choice = answer["choices"][0]
+        reply = choice["message"]["content"]
+    except urllib.error.HTTPError as error:
+        hint = ": it wants a key, so add api_key_file or api_key_env to the models file" if error.code == 401 else ""
+        raise ReviewError([f"the model at {where} did not answer: {error}{hint}"]) from error
     except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
-        raise ReviewError([f"the model at {entry['base_url']} did not answer: {error}"]) from error
+        raise ReviewError([f"the model at {where} did not answer: {error}"]) from error
+    if choice.get("finish_reason") == "length":
+        raise ReviewError(["the reply was cut off at the model's length limit: raise max_tokens for it in your models "
+                           "file, or give it smaller documents"])
     if not isinstance(reply, str):
-        raise ReviewError([f"the model at {entry['base_url']} returned no text"])
+        raise ReviewError([f"the model at {where} returned no text"])
     return reply
 
 
 # ---------- what is accepted ----------
 def parse(reply):
     """The JSON object in a reply, whether or not it is fenced or introduced."""
+    reply = re.sub(r"(?s)<think>.*?</think>", "", reply)    # some models show their reasoning first
     start, end = reply.find("{"), reply.rfind("}")
     try:
         data = json.loads(reply[start:end + 1]) if start >= 0 else None
-    except json.JSONDecodeError:
-        data = None
+    except json.JSONDecodeError as error:
+        raise ReviewError([f"the reply is not a JSON object: {error.msg} at character {start + error.pos} of {len(reply)}"]) from error
     if not isinstance(data, dict):
         raise ReviewError(["the reply is not a JSON object"])
     return data
@@ -344,6 +385,12 @@ def proposals_from(task, data, review, result, cat, model):
             if flow:    # a threat to a link lands on whoever receives it, and says which link
                 ends = f"{graph.elements[flow['source']]['name']} → {graph.elements[flow['target']]['name']}"
                 entry.update(target=flow["target"], detail=f"On the link {ends}. {entry['detail']}".strip())
+            if entry["target"] in graph.assets:
+                holders = sorted((e for e in graph.elements if entry["target"] in graph.assets_of(e)),
+                                 key=lambda e: graph.elements[e]["class"] not in ("data_store", "integration"))
+                if holders:
+                    about = graph.assets[entry["target"]]["name"]
+                    entry.update(target=holders[0], detail=f"About the data {about}. {entry['detail']}".strip())
             if entry["target"] not in places:
                 problem = f"unknown target {entry['target']!r}"
             elif not entry["stride"]:
@@ -399,6 +446,8 @@ def draft_from(data, cat, texts, images):
                 dropped.append(f"{owner}.{name}: not a property")
                 continue
             value = fact.get("value")
+            if name == "categories" and isinstance(value, str):
+                value = [value]
             values = value if isinstance(value, list) else [value]
             if isinstance(value, list) != (name == "categories") or not all(isinstance(v, str) and v in definition["values"] for v in values):
                 dropped.append(f"{owner}.{name}: {value!r} is not an allowed value")
@@ -466,7 +515,7 @@ def draft_from(data, cat, texts, images):
         if item.get("type") in kinds and item.get("source") in nodes and item.get("target") in ends:
             relations.append({k: item[k] for k in ("type", "source", "target")})
         else:
-            dropped.append(f"relation {item.get('type')!r} {item.get('source')!r}: unknown type or end")
+            dropped.append(f"relation {item.get('type')!r} {item.get('source')!r} to {item.get('target')!r}: unknown type or end")
     if not elements:
         raise ReviewError(["nothing usable came out: " + ("; ".join(dropped[:5]) or "no elements")])
     return {"boundaries": boundaries, "elements": elements, "data_assets": assets, "flows": flows, "relations": relations}, dropped

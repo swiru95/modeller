@@ -215,6 +215,9 @@ The AI tasks are `decompose`, `threats`, `mitigations` and `challenge`. Built in
 {"models": {"local": {"kind": "openai", "model": "my-model", "base_url": "http://localhost:8080/v1", "self_hosted": true}}}
 ```
 
+If the server needs a key, add `"api_key_file": "~/path/to/key"` or `"api_key_env": "VARIABLE_NAME"`. `"max_tokens"` raises a
+server's reply limit.
+
 A review with `"private": true`, or under `reviews/private/`, or given a document from there, goes only to a model marked `self_hosted` whose address is on your own network. A model of kind `command` (a program that reads the prompt and prints the reply) is taken at its word when marked `self_hosted`.
 
 ## Choices made

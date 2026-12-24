@@ -735,6 +735,66 @@ class Gateway(Folder):
             ai.call({**entry, "base_url": f"http://127.0.0.1:{server.server_port}/moved"}, "s", "u")
         self.assertEqual(len(seen), 2)
 
+    def server(self, respond):
+        """A local OpenAI-style server: respond(request body) gives (status, reply body)."""
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                status, body = respond(seen[-1])
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        entry = {"kind": "openai", "model": "m", "base_url": f"http://127.0.0.1:{server.server_port}/v1", "self_hosted": True}
+        return entry, seen
+
+    def test_json_is_asked_for_and_dropped_where_the_server_does_not_know_it(self):
+        answer = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+        entry, seen = self.server(lambda body: (400, {}) if "response_format" in body else (200, answer))
+        self.assertEqual(ai.call(entry, "s", "u"), "{}")
+        self.assertEqual(["response_format" in b for b in seen], [True, False])
+
+    def test_a_cut_off_reply_and_a_missing_key_say_so(self):
+        cut = {"choices": [{"message": {"content": "{\"a\": ["}, "finish_reason": "length"}]}
+        entry, _ = self.server(lambda body: (200, cut))
+        with self.assertRaisesRegex(ReviewError, "max_tokens"):
+            ai.call(entry, "s", "u")
+        entry, seen = self.server(lambda body: (401, {}))
+        with self.assertRaisesRegex(ReviewError, "api_key_file"):
+            ai.call(entry, "s", "u")
+        self.assertEqual(len(seen), 1)
+
+    def test_reasoning_before_the_answer_is_skipped(self):
+        self.assertEqual(ai.parse("<think>{not this}</think>\n{\"a\": 1}"), {"a": 1})
+
+    def test_a_threat_about_data_lands_where_it_is_kept(self):
+        self.fake({"threats": [{"target": "orders", "title": "Orders are never deleted", "stride": ["I"], "severity": 2,
+                                "rationale": "r"}]})
+        self.tm("ai", "threats", "--model", "local")
+        held = self.review()["proposals"][0]
+        self.assertIn(held["target"], ("rds", "sqs"))
+        self.assertIn("About the data", held["detail"])
+
+    def test_the_key_comes_from_the_file_named_in_the_models_file(self):
+        (self.dir / "key").write_text("abc\n", encoding="utf-8")
+        self.assertEqual(ai._key({"api_key_file": str(self.dir / "key")}), "abc")
+        with mock.patch.dict(os.environ, {"K": "from-env"}):
+            self.assertEqual(ai._key({"api_key_env": "K"}), "from-env")
+        self.assertEqual(ai._key({}), "")
+        with self.assertRaises(ReviewError):
+            ai._key({"api_key_file": str(self.dir / "missing")})
+
     def test_a_hosted_claude_gets_no_tools(self):
         with mock.patch.object(ai, "_run", return_value="ok") as ran:
             ai.call({"kind": "claude", "model": "haiku"}, "system", "user")

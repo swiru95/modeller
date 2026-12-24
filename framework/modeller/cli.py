@@ -578,7 +578,7 @@ def _ai_command(args, review, cat, kb):
     try:
         _file_reply(args.directory, args.task, reply, name, args.doc, cat, kb)
     except ReviewError:
-        _run_log(args.directory, args.task, {"task": args.task, "model": name, "at": today(), "rejected_reply": reply[:20000]})
+        _run_log(args.directory, args.task, {"task": args.task, "model": name, "at": today(), "rejected_reply": reply[:500000]})
         raise
 
 
