@@ -30,6 +30,8 @@ log.write_text("")
 # started from inside VS Code, these would make the new process join the running one
 env = {k: v for k, v in os.environ.items() if not k.startswith(("VSCODE_", "ELECTRON_"))}
 env["TM_LOG"] = str(log)
+env["TM_CLI"] = str(ROOT / "framework" / "tm.py")
+env["TM_PYTHON"] = str(ROOT / "data-schema" / ".venv" / "bin" / "python")
 if args.debug_port:
     env["TM_PAUSE"] = str(work)
 command = [args.vscode, f"--user-data-dir={work / 'u'}", f"--extensions-dir={work / 'e'}",

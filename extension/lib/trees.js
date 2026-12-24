@@ -8,7 +8,26 @@ const ICON = {
   actor: 'person', identity: 'key', process: 'gear', compute: 'server-process', data_store: 'database', integration: 'mail',
   network: 'type-hierarchy', security_service: 'shield', external_system: 'cloud',
 };
-const STATUS_ICON = { open: 'flame', conditional: 'warning', assumed: 'verified', mitigated: 'pass', dismissed: 'circle-slash' };
+const STATE_ICON = {
+  open: 'flame', conditional: 'warning', assumed: 'debug-breakpoint-unverified', reopened: 'history', planned: 'calendar',
+  accepted: 'law', covered: 'pass', verified: 'verified-filled', rejected: 'circle-slash',
+};
+/** The groups of the threat view, in order; the last flag says whether a group starts open. */
+const STATES = [
+  ['open', 'Open: shown by the facts', true], ['reopened', 'Reopened: look again', true], ['conditional', 'Conditional: needs answers', true],
+  ['assumed', 'Assumed: confirm the drawing', false], ['planned', 'Planned: has an owner and a date', false],
+  ['accepted', 'Accepted risk', false], ['covered', 'Covered by a control', false], ['verified', 'Verified by evidence', false],
+  ['rejected', 'Dismissed', false],
+];
+
+/** Which actions a threat offers, as words the menu conditions look for. */
+function threatContext(t) {
+  if (t.state === 'rejected') return 'dismissed onMap source';
+  return ['threat', t.status !== 'mitigated' && 'undecided',
+    t.status !== 'mitigated' && t.decision && t.decision.decision === 'mitigate' && 'planned',
+    t.status === 'mitigated' && t.state !== 'verified' && 'verifiable', (t.decision || t.state === 'verified') && 'decided',
+    'onMap source'].filter(Boolean).join(' ');
+}
 
 const icon = (name, band) => new vscode.ThemeIcon(name, band ? new vscode.ThemeColor(COLOR[band]) : undefined);
 const span = (lo, hi) => (lo === hi ? hi : `${lo}–${hi}`);
@@ -100,22 +119,23 @@ function threats(view) {
     const on = view.names[t.on] || t.on;
     const risk = t.status === 'mitigated' ? `${t.range[1]} left` : t.status === 'dismissed' ? '' : verdict(t.floor, t.range[1]);
     return item(t.title, {
-      id: t.id, iconPath: icon(STATUS_ICON[t.status], t.floor || t.range[1]),
-      description: [risk, t.stride.join('')].filter(Boolean).join(' · '),
+      id: t.id, iconPath: icon(STATE_ICON[t.state], t.floor || t.range[1]),
+      description: [risk, t.stride.join(''), t.proposed && 'proposed'].filter(Boolean).join(' · '),
       tooltip: tooltip(t.title, [
-        [t.status === 'mitigated' ? 'covered' : t.status, risk, `on ${on}`].filter(Boolean).join(' · '), t.why, `${t.control}: ${t.value || 'unknown'}`,
+        [t.state, risk, `on ${on}`].filter(Boolean).join(' · '), t.state_note, t.why,
+        t.proposed ? t.detail : `${t.control}: ${t.value || 'unknown'}`,
         `To close it: ${t.mitigation} (effort ${t.effort})`, t.needs.length ? `Depends on: ${t.needs.join(', ')}` : '',
-        t.decision ? `Dismissed: ${t.decision.reason}` : '',
+        t.decision ? `${t.decision.decision}: ${t.decision.reason}` : '',
+        ...t.suggestions.map((s) => `Suggested by ${s.model}: ${s.title}`),
       ], [...t.refs, ...t.checks].map((r) => ({ label: r.id || (r.ref && !r.ref.includes(':') ? r.ref : 'Kubernetes'), url: r.url }))),
-      contextValue: `${t.status === 'dismissed' ? 'dismissed' : 'threat'} onMap source`, threat: t.id, key: t.on,
+      contextValue: threatContext(t), threat: t.id, key: t.on,
       target: view.owner[t.on] || t.on, command: command('reveal', { target: view.owner[t.on] || t.on }),
     });
   };
-  return [['open', 'Open: shown by the facts', true], ['conditional', 'Conditional: needs answers', true],
-    ['assumed', 'Assumed: confirm the drawing', false], ['mitigated', 'Covered by a control', false], ['dismissed', 'Dismissed', false]]
+  return STATES
     // what is proven comes first; the sort is stable, so the rest keeps the engine's order
-    .map(([status, label, open]) => [label, open, view.threats.filter((t) => t.status === status)
-      .sort((a, b) => BANDS.indexOf(b.floor) - BANDS.indexOf(a.floor)), status])
+    .map(([state, label, open]) => [label, open, view.threats.filter((t) => t.state === state)
+      .sort((a, b) => BANDS.indexOf(b.floor) - BANDS.indexOf(a.floor)), state])
     .filter(([, , list]) => list.length)
     .map(([label, open, list, status]) => item(label, { id: status, description: `${list.length}`, open, children: list.map(entry) }));
 }
@@ -152,10 +172,10 @@ function mitigations(view) {
     tooltip: tooltip(m.control, [...m.steps, `${m.action} · effort ${m.effort} · closes ${plural(m.closes.length, 'threat')}`]),
     contextValue: 'mitigation',
     children: [
-      ...m.targets.map((t, i) => item(m.steps[i], {
+      ...m.targets.map((t, i) => (view.editable[t.key] ? item(m.steps[i], {
         id: `${m.id}#t${i}`, iconPath: icon('edit'), description: 'record what is in place', contextValue: 'editable onMap source',
         key: t.key, target: view.owner[t.on] || t.on, command: command('answer', t.key),
-      })),
+      }) : item(m.steps[i], { id: `${m.id}#t${i}`, iconPath: icon('lightbulb') }))),
       ...[...m.checks, ...m.related].map((c, i) => item(c.title, {
         id: `${m.id}#c${i}`, iconPath: icon('book'),
         description: [c.ref && !c.ref.includes(':') ? c.ref : 'Kubernetes', c.severity, c.provenance && 'AI-suggested, unverified'].filter(Boolean).join(' · '),
@@ -165,8 +185,42 @@ function mitigations(view) {
   }));
 }
 
+/** Gates, exit criteria, proposals to decide and what moved since the risk owner signed. */
+function process(view) {
+  const { gates, criteria, changes, proposals } = view.process;
+  const gate = (g) => item(`${g.gate}. ${g.title}`, {
+    id: `gate${g.gate}`, iconPath: g.state === 'signed' ? icon('pass', 'Low') : icon(g.state === 'lapsed' ? 'history' : 'circle-large-outline', g.state === 'lapsed' ? 'High' : undefined),
+    description: g.state === 'signed' ? `${g.by}, ${g.at}` : g.state === 'lapsed' ? `lapsed: ${g.why}` : g.who,
+    tooltip: tooltip(g.title, [`Signed by the ${g.who}`, g.why, ...g.blockers.slice(0, 8), g.blockers.length > 8 ? `and ${g.blockers.length - 8} more` : '']),
+    contextValue: g.state !== 'signed' && !g.blockers.length ? 'signable' : 'gate', gate: g.gate,
+  });
+  const criterion = (c) => item(c.text, {
+    id: `criterion${c.id}`, iconPath: icon(c.met ? 'pass' : 'error', c.met ? 'Low' : 'High'),
+    tooltip: tooltip(c.text, c.met ? ['Met.'] : c.detail.slice(0, 12)), description: c.met || !c.detail.length ? '' : `${c.detail.length} left`,
+  });
+  const proposal = (p) => item(p.title, {
+    id: p.id, iconPath: icon(p.kind === 'challenge' ? 'comment-discussion' : p.kind === 'mitigation' ? 'tools' : 'lightbulb'),
+    description: [p.kind, p.model || p.author].filter(Boolean).join(' · '),
+    tooltip: tooltip(p.title, [p.detail, p.rationale && `Why: ${p.rationale}`, p.threat || p.target]),
+    contextValue: p.kind === 'threat' ? 'proposal threatProposal' : 'proposal', proposal: p.id,
+  });
+  const waiting = proposals.filter((p) => p.state === 'proposed');
+  const moved = Object.entries(changes || {}).filter(([, ids]) => ids.length);
+  return [
+    item('Sign-offs', { id: 'gates', iconPath: icon('law'), open: true, children: gates.map(gate), description: `${gates.filter((g) => g.state === 'signed').length} of ${gates.length}` }),
+    item('Good enough when', { id: 'criteria', iconPath: icon('checklist'), children: criteria.map(criterion), description: `${criteria.filter((c) => c.met).length} of ${criteria.length} met` }),
+    ...(waiting.length ? [item('Proposals to decide', { id: 'proposals', iconPath: icon('lightbulb'), open: true, description: `${waiting.length}`, children: waiting.map(proposal) })] : []),
+    ...(moved.length ? [item('Changed since gate 4', {
+      id: 'changes', iconPath: icon('diff'), children: moved.map(([kind, ids]) => item(kind, {
+        id: `changes:${kind}`, description: `${ids.length}`, children: ids.map((i) => item(i, { id: `changes:${kind}:${i}` })),
+      })),
+    })] : []),
+  ];
+}
+
 function overview(view) {
   const { status, facts, headline, worst_by_band: worst } = view.summary;
+  const met = view.process.criteria.filter((c) => c.met).length;
   const top = BANDS.slice().reverse().find((b) => worst[b]);
   const critical = headline.confirmed_critical ? 'Critical' : headline.possible_critical ? 'High' : 'Low';
   return [
@@ -175,6 +229,7 @@ function overview(view) {
     item('Critical risk', { id: 'critical', iconPath: icon('flame', critical), description: `${headline.confirmed_critical} confirmed · ${headline.possible_critical} possible`, command: command('table.threats') }),
     item('Interview me', { id: 'interview', iconPath: icon('comment-discussion'), description: headline.settle ? `${plural(headline.settle, 'answer')} settle the possible Criticals` : 'one question at a time', command: command('interview') }),
     item('Threats', { id: 'threats', iconPath: icon('warning', top), description: `${status.open} open · ${status.conditional} conditional · ${status.assumed} assumed · ${status.mitigated} covered`, command: command('table.threats') }),
+    item('Review progress', { id: 'progress', iconPath: icon('law'), description: `${met} of ${view.process.criteria.length} exit criteria met`, command: command('table.process') }),
     item('Facts known', { id: 'facts', iconPath: icon('checklist'), description: `${facts.known} of ${facts.total}`, command: command('table.components') }),
     item('Questions', { id: 'questions', iconPath: icon('question'), description: `${view.questions.length}`, command: command('table.questions') }),
     item('Objectives and limits', { id: 'scope', iconPath: icon('info'), command: command('table.scope') }),
@@ -205,4 +260,4 @@ class Tree {
   }
 }
 
-module.exports = { Tree, builders: { overview, components, questions, threats, paths, controls, mitigations } };
+module.exports = { Tree, builders: { overview, process, components, questions, threats, paths, controls, mitigations } };

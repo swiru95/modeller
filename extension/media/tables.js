@@ -3,7 +3,7 @@
 (() => {
   const vscode = acquireVsCodeApi();
   const content = document.getElementById('content');
-  const actions = ['answer', 'show', 'dismiss', 'restore', 'resolve', 'reopen'];
+  const actions = ['answer', 'show', 'dismiss', 'restore', 'resolve', 'reopen', 'accept', 'plan', 'done', 'verify', 'sign', 'keep', 'confirm', 'reject'];
   let filter = 'all';
   let team = 'all';
   let sorted; // [column, ascending]

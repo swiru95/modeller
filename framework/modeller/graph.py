@@ -24,7 +24,7 @@ def value_of(fact):
 
 def trusted(fact):
     """Only what a person confirmed, or what follows from the service itself, can close a threat."""
-    if not fact:
+    if not fact or fact.get("stale"):     # something changed since it was said: it is a claim again
         return False
     if fact.get("confirmed_by_user"):
         return True
@@ -32,8 +32,8 @@ def trusted(fact):
 
 
 def excluded(fact):
-    """'Not applicable' removes a property only when a person said it."""
-    return bool(fact) and fact.get("status") == "not_applicable" and (fact.get("source") == "user" or bool(fact.get("confirmed_by_user")))
+    """'Not applicable' removes a property only when a person said it, and nothing has changed since."""
+    return bool(fact) and not fact.get("stale") and fact.get("status") == "not_applicable" and (fact.get("source") == "user" or bool(fact.get("confirmed_by_user")))
 
 
 def behind(zone):

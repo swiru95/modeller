@@ -2,6 +2,7 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { Core, findHome, findPython } = require('./lib/core');
 const { Tree, builders } = require('./lib/trees');
 const { MapPanel, TablePanels, TITLES } = require('./lib/panels');
@@ -48,7 +49,7 @@ async function activate(context) {
     vscode.window.showErrorMessage('Threat Model: framework not found. Set "threatModel.home" to the folder that holds framework/ and data-schema/.');
     return undefined;
   }
-  const core = new Core(home, findPython(home, settings.get('pythonPath')));
+  const core = new Core(home, findPython(home, settings.get('pythonPath')), settings.get('modelsFile'));
   const state = { dir: undefined, view: undefined };
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
   status.command = 'threatModel.openMap';
@@ -115,10 +116,13 @@ async function activate(context) {
   /** Store an answer that is already chosen (from the map, or a test). */
   function record(key, value, note, also = []) {
     if (!known(key)) return false;
-    return change('answer', key, value, ...(note ? [`--note=${note}`] : []), ...also.filter(known).flatMap((k) => ['--also', k]));
+    return change('answer', key, value, ...signature(), ...(note ? [`--note=${note}`] : []), ...also.filter(known).flatMap((k) => ['--also', k]));
   }
-  const waiting = (key, note) => known(key) && change('answer', key, '--waiting', ...(note ? [`--note=${note}`] : []));
-  const notApplicable = (key, reason) => known(key) && reason && change('answer', key, `--not-applicable=${reason}`);
+  const waiting = (key, note) => known(key) && change('answer', key, '--waiting', ...signature(), ...(note ? [`--note=${note}`] : []));
+  const notApplicable = async (key, reason) => {
+    const by = known(key) && reason && await reviewer();     // it takes something out of the analysis: somebody signs it
+    return by ? change('answer', key, `--by=${by}`, `--not-applicable=${reason}`) : false;
+  };
 
   async function pickQuestion() {
     const picked = await vscode.window.showQuickPick(
@@ -168,7 +172,8 @@ async function activate(context) {
 
   async function dismiss(threatId, given) {
     const reason = given || await vscode.window.showInputBox({ title: 'Why does this threat not apply?', ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : 'A reason is required') });
-    return reason ? change('dismiss', threatId, `--reason=${reason}`) : false;
+    const by = reason && await reviewer();     // a dismissal nobody signs does not count towards the exit criteria
+    return by ? change('dismiss', threatId, `--reason=${reason}`, `--by=${by}`) : false;
   }
 
   async function openSource(node) {
@@ -189,7 +194,174 @@ async function activate(context) {
     }
   }
 
+  // ---------- decisions, sign-off and proposals ----------
+  const configured = () => (vscode.workspace.getConfiguration('threatModel').get('reviewer') || '').trim();
+  /** The name stored with answers, when one is set. */
+  function signature() {
+    const name = configured();
+    return name ? [`--by=${name}`] : [];
+  }
+
+  /** Decisions and signatures need a name; it is asked once and kept in the user settings. */
+  async function reviewer() {
+    if (configured()) return configured();
+    const name = await vscode.window.showInputBox({ title: 'Your name, recorded with decisions and sign-offs', ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : 'A name is required') });
+    if (name) await vscode.workspace.getConfiguration('threatModel').update('reviewer', name.trim(), vscode.ConfigurationTarget.Global);
+    return name && name.trim();
+  }
+
+  const ask = (title, prompt, value, required = true) => vscode.window.showInputBox({ title, prompt, value, ignoreFocusOut: true, validateInput: (v) => (!required || v.trim() ? null : 'Required') });
+  const later = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  const idOf = (arg, field) => (typeof arg === 'string' ? arg : arg && arg[field]);
+  const titleOf = (id) => ((state.view.threats.find((t) => t.id === id) || {}).title || id);
+
+  async function accept(arg, reason, expires) {
+    const id = idOf(arg, 'threat');
+    const by = id && await reviewer();
+    if (!by) return false;
+    const why = reason || await ask(`Accept the risk: ${titleOf(id)}`, 'Why is it acceptable, including what is still unknown?');
+    const until = why && (expires || await ask('Accepted until', 'YYYY-MM-DD', later(180)));
+    return until ? change('accept', id, `--by=${by}`, `--reason=${why}`, `--expires=${until}`) : false;
+  }
+
+  async function plan(arg, given = {}) {
+    const id = idOf(arg, 'threat');
+    const by = id && await reviewer();
+    if (!by) return false;
+    const owner = given.owner || await ask(`Plan: ${titleOf(id)}`, 'Who owns the mitigation?');
+    const due = owner && (given.due || await ask('Due date', 'YYYY-MM-DD', later(30)));
+    if (!due) return false;
+    const check = given.check !== undefined ? given.check : await ask('How will it be checked?', 'A baseline control id or a written test (needed for High and Critical)', '', false);
+    return change('plan', id, `--by=${by}`, `--owner=${owner}`, `--due=${due}`, ...(check ? [`--check=${check}`] : []));
+  }
+
+  async function done(arg) {
+    const id = idOf(arg, 'threat');
+    const by = id && await reviewer();
+    return by ? change('done', id, `--by=${by}`) : false;
+  }
+
+  async function verify(arg, artifact) {
+    const id = idOf(arg, 'threat');
+    const by = id && await reviewer();
+    if (!by) return false;
+    const picked = artifact || ((await vscode.window.showOpenDialog({ title: `Evidence for: ${titleOf(id)}`, openLabel: 'This shows the control', canSelectMany: false, defaultUri: vscode.Uri.file(state.dir) })) || [])[0];
+    const file = picked && (picked.fsPath || picked);
+    return file ? change('verify', id, `--by=${by}`, `--artifact=${file}`) : false;
+  }
+
+  async function sign(arg) {
+    const gate = String(idOf(arg, 'gate') || (arg && arg.gate) || arg || '');
+    const found = state.view.process.gates.find((g) => String(g.gate) === gate);
+    const by = found && await reviewer();
+    if (!by) return false;
+    const yes = await vscode.window.showInformationMessage(`Sign gate ${gate} as ${by}: ${found.title}?`, { modal: true, detail: `Signed by the ${found.who}.` }, 'Sign');
+    return yes === 'Sign' ? change('sign', gate, `--by=${by}`) : false;
+  }
+
+  async function triage(verdict, arg, reason) {
+    const id = idOf(arg, 'proposal');
+    const by = id && await reviewer();
+    if (!by) return false;
+    const why = verdict !== 'reject' ? reason : reason || await ask('Why is it rejected?', 'Kept with the review');
+    if (verdict === 'reject' && !why) return false;
+    return change('triage', verdict, id, `--by=${by}`, ...(why ? [`--reason=${why}`] : []));
+  }
+
+  async function recordChange() {
+    if (!state.view) return false;
+    const kinds = { design: 'Design change', cloud: 'Infrastructure or cloud change', exposure: 'New exposure or identity change', data: 'Data or business change', incident: 'Incident or test finding', rules: 'Rules or knowledge base update', periodic: 'Periodic refresh' };
+    const kind = await vscode.window.showQuickPick(Object.entries(kinds).map(([key, label]) => ({ label, key })), { title: 'What changed?' });
+    const reason = kind && await ask(kind.label, 'What happened, in a line');
+    if (!reason) return false;
+    const parts = state.view.parts.map((p) => ({ label: p.name, description: p.kind, id: p.id }));
+    const touched = await vscode.window.showQuickPick(parts, { canPickMany: true, title: 'Which parts did it touch? Their answers will need confirming again', ignoreFocusOut: true });
+    const by = touched && await reviewer();
+    return by ? change('change', kind.key, `--by=${by}`, `--reason=${reason}`, ...touched.flatMap((p) => ['--on', p.id])) : false;
+  }
+
+  const TASKS = {
+    decompose: 'Read a diagram or documents into a draft of the system', threats: 'Propose threats the rules do not cover',
+    mitigations: 'Propose better mitigations', challenge: 'Look for what is wrong or weak in this review',
+  };
+
+  /** A model only proposes. It runs aside; its reply is then checked and filed like any other change. */
+  async function runAI(task, model, documents) {
+    if (!state.view) return false;
+    const step = task || ((await vscode.window.showQuickPick(Object.entries(TASKS).map(([key, label]) => ({ label: key, detail: label, key })), { title: 'AI step' })) || {}).key;
+    if (!step) return false;
+    let name = model;
+    if (!name) {
+      const picked = await vscode.window.showQuickPick(state.view.models.filter((m) => m.kind !== 'error').map((m) => ({
+        label: `${m.refused ? '$(lock) ' : ''}${m.name}`, description: m.selfHosted ? 'self-hosted' : 'hosted', detail: m.refused ? `Not allowed: ${m.refused}` : undefined, model: m,
+      })), { title: 'Which model?' });
+      if (!picked) return false;
+      if (picked.model.refused) {
+        vscode.window.showWarningMessage(`Threat Model: ${picked.model.name} may not see this review: ${picked.model.refused}.`);
+        return false;
+      }
+      name = picked.model.name;
+    }
+    let files = documents || [];
+    if (step === 'decompose' && !files.length) {
+      files = ((await vscode.window.showOpenDialog({ title: 'Diagrams and documents to read', canSelectMany: true, defaultUri: vscode.Uri.file(state.dir) })) || []).map((u) => u.fsPath);
+      if (!files.length) return false;
+    }
+    const chosen = state.view.models.find((m) => m.name === name);
+    if (!model && chosen && !chosen.selfHosted) {
+      const yes = await vscode.window.showWarningMessage(`Send this review to ${name}?`, { modal: true, detail: `It is a hosted model. The architecture, the threats${files.length ? ` and ${files.length} document(s)` : ''} leave your machine.` }, 'Send');
+      if (yes !== 'Send') return false;
+    }
+    const dir = state.dir;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-ai-'));
+    const reply = path.join(folder, 'reply.json');
+    const docs = files.flatMap((f) => ['--doc', f]);
+    let keep = false;
+    try {
+      const asked = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Threat Model: ${name} is working on ${step}…` },
+        () => core.runAside(['ai', dir, step, `--model=${name}`, `--out=${reply}`, ...docs]));
+      if (!asked.ok || state.dir !== dir) {
+        output.appendLine(asked.stderr);
+        if (!asked.ok) vscode.window.showErrorMessage(`Threat Model: ${asked.stderr.trim()}`);
+        return false;
+      }
+      if (!await change('ai-ingest', step, reply, `--model=${name}`, ...docs)) {
+        keep = true;      // the call was made; do not throw its answer away
+        output.appendLine(`The reply is kept in ${reply}`);
+        return false;
+      }
+    } finally {
+      if (!keep) fs.rmSync(folder, { recursive: true, force: true });
+    }
+    if (step !== 'decompose') {
+      vscode.commands.executeCommand('threatModel.process.focus');
+      return true;
+    }
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(path.join(dir, 'draft.json')), { preview: true });
+    vscode.window.showInformationMessage('Threat Model: read the draft, then take it into the review.', 'Accept draft').then((choice) => choice && acceptDraft());
+    return true;
+  }
+
+  async function acceptDraft(mode) {
+    if (!state.dir || !fs.existsSync(path.join(state.dir, 'draft.json'))) return vscode.window.showInformationMessage('Threat Model: there is no draft. Run the decompose step first.');
+    const by = await reviewer();
+    if (!by) return false;
+    const how = mode || ((await vscode.window.showQuickPick([
+      { label: 'Add what is new', detail: 'Nothing you wrote is changed', key: 'add' },
+      { label: 'Replace the drawing', detail: 'Answers for the same ids stay', key: 'replace' },
+    ], { title: 'Accept the draft' })) || {}).key;
+    return how ? change('accept-draft', `--by=${by}`, ...(how === 'replace' ? ['--replace'] : [])) : false;
+  }
+
   const handlers = {
+    accept: (id) => accept(id),
+    plan: (id) => plan(id),
+    done: (id) => done(id),
+    verify: (id) => verify(id),
+    sign: (gate) => sign(gate),
+    keep: (id) => triage('keep', id),
+    confirm: (id) => triage('confirm', id),
+    reject: (id) => triage('reject', id),
     edit: (key) => answer(key),
     answer: (key, value, note, also) => record(key, value, note, also),
     waiting,
@@ -240,6 +412,17 @@ async function activate(context) {
     if (node) map.show(node.path ? { type: 'path', key: node.path } : { type: 'focus', id: node.target });
   });
   register('openSource', openSource);
+  register('acceptRisk', accept);
+  register('planMitigation', plan);
+  register('markDone', done);
+  register('verifyControl', verify);
+  register('signGate', sign);
+  register('keepProposal', (arg) => triage('keep', arg));
+  register('confirmProposal', (arg) => triage('confirm', arg));
+  register('rejectProposal', (arg, reason) => triage('reject', arg, reason));
+  register('recordChange', recordChange);
+  register('runAI', runAI);
+  register('acceptDraft', acceptDraft);
   register('copyQuestions', async (team) => {
     if (!state.view) return false;
     const open = state.view.questions.filter((q) => !q.waiting);

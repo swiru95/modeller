@@ -1,6 +1,6 @@
 # Threat modelling and security design review: the process
 
-This is the target process. Only part of it is built today: see [Where the current tool stands](#where-the-current-tool-stands).
+This is the process the tool follows. What it still lacks is listed under [Where the current tool stands](#where-the-current-tool-stands).
 
 **Summary.** PASTA gives the order of work and STRIDE classifies the threats, both trimmed. There are seven steps and five recorded human gates. The rules engine is the deterministic baseline and the only thing that computes risk. AI proposes (graph, extra threats, mitigations, challenges) and a named person confirms each proposal before it counts. A missing fact is carried at its worst case until someone answers it or the risk owner accepts it unanswered. A review is a living file that re-runs when something changes.
 
@@ -156,47 +156,74 @@ A review is good enough when all of these hold (on the light path, for threats o
 
 1. A named person has answered purpose, criticality, attackers and the classification of every data asset.
 2. Gate 2 is recorded, every element is in scope or out with a reason, and the "not assessed" list has been read.
-3. No Critical is still merely possible: each is settled or accepted. Every possible High is settled, or has a named person and a date.
+3. No Critical is still merely possible: each is settled, accepted or has a planned mitigation. Every possible High is too, or has a named person asked and a date.
 4. Every confirmed High or Critical has a mitigation with an owner and date, or an acceptance with an expiry.
 5. No AI proposal is waiting for triage.
 6. Every mitigation for a High or Critical says how it will be checked (a baseline control or a written test).
-7. Gate 4 is signed with name, date and the commit of `review.json`.
+7. Gate 4 is signed with name and date, against the state and both risks of every threat. It lapses when a threat is new, higher, reopened, newly accepted or dismissed, or disappears while it still needed something, and while gate 1, 2 or 3 is not signed.
 
 **When to stop asking:** interview rounds 1 and 2 are required, round 3 is optional. When the time set aside runs out, the remaining questions go to the risk owner as unknowns to accept.
+
+## Rules the tool applies
+
+- An acceptance runs for at most two years, and a plan is due within two years. A plan past its due date reopens the threat.
+- When a drafted drawing replaces a part with something else, the answers about it become claims to confirm.
+- A dismissal or a "does not apply" answer counts only with a name on it.
+- Recording a change makes earlier answers on the touched parts claims to confirm, and reopens the decisions and evidence on them. A data change also removes the gate 1 signature, a design change the gate 2 signature.
+- "Report done" is for mitigations. An elimination shows when the part leaves the drawing; a transfer is followed by accepting what is left.
 
 ## Where the current tool stands
 
 | Step | Status | Exists | Missing |
 |---|---|---|---|
-| 1 Objectives | Partly | Objective fields; their questions are asked first | Only the business purpose is required; no record of who confirmed |
-| 2 Decompose | Partly | Hand-written `review.json`, schema checks, evidence on document facts, design questions | Diagram and IaC import; gate 2 |
-| 3 Find threats | Partly | 54 rules over elements, calls, hops and boundaries; "not assessed" list | AI; any threat a rule does not produce; Azure, M365 and on-premises coverage |
-| 4 Rank | Built | Confirmed and could-be risk, attack paths | |
-| 5 Interview | Built | Three rounds; answer, waiting, not applicable, clear; changes shown | Who and when on each answer |
-| 6 Respond | Partly | Existing and compensating controls, mitigations with risk before and after | The only decision is "dismissed": no accept, owner, date or expiry |
-| 7 Verify and watch | Missing | | Evidence levels, baseline, comparison, triggers, sign-off |
+| 1 Objectives | Built | Objective and classification answers, signed at gate 1 | Attackers are three broad kinds; no impact scale of your own |
+| 2 Decompose | Built | A model drafts from diagrams and text; a person accepts; gate 2 | No parser for Terraform, Bicep or Kubernetes files (a model can read them as text) |
+| 3 Find threats | Partly | 54 rules, "not assessed" list, proposed threats from a person or a model, gate 3 | Rules for Azure, M365 and on-premises |
+| 4 Rank | Built | Confirmed and could-be risk, attack paths | Proposed threats are not part of attack paths |
+| 5 Interview | Built | Three rounds; who and when on each answer | |
+| 6 Respond | Built | Accept, mitigate, eliminate, transfer with owner and dates; AI mitigation and challenge; gate 4 | |
+| 7 Verify and watch | Built | Evidence files, baseline and changes, change triggers, expiry, gate 5 | Nothing watches your systems: a person records each trigger |
 
-Where the tool conflicts with this process:
+Limits worth knowing:
 
-- **A person's word closes a threat.** There is no difference yet between "someone said so" and "evidence shows it".
-- **An unknown can only be answered, not accepted.** The example has 6 of 71 facts known, so it can never formally finish.
-- **Threats come only from rules.** `review.json` has no place for a threat proposed by a person or an AI.
-- **No memory.** Results are overwritten on each run, so there is nothing to compare against.
-- **The `private` flag is not enforced.** This must work before the first AI step exists.
+- A name is what somebody typed. Nothing authenticates it, and the file can be edited by hand. Use version control as the record.
+- Evidence is checked for being there and unchanged, not for what it says.
+- A drafted diagram is taken as given once accepted, including any protective component in it. Read it first.
+- The address of a self-hosted model is checked when the step starts, not again when it connects: use a name you control.
+- A proposed threat rests on the severity its proposer gave.
 
-### Build order
+## Using it
 
-1. **Decisions and exit check:** accept (risk owner, expiry), mitigate (owner, date), who and when on every answer, and a command that reports the seven criteria. No AI needed.
-2. **Baseline and comparison:** a signed snapshot, a list of changes, and sign-off cancelled when a risk rises.
-3. **Proposed threats:** a place for them in `review.json`, scored like the others.
-4. **Model gateway and AI decomposition:** enforce `private` (refuse when in doubt), record model and prompt version, validate output.
-5. **AI threat proposals and challenge,** then rules for Azure, M365 and on-premises.
+```bash
+python3 framework/tm.py gate reviews/reference-aws      # sign-offs and exit criteria
+python3 framework/tm.py sign reviews/reference-aws 1 --by "Your name"
+python3 framework/tm.py accept reviews/reference-aws THREAT --by "Your name" --reason "why"
+python3 framework/tm.py plan reviews/reference-aws THREAT --by "Your name" --owner team --due 2027-03-01 --check "how"
+python3 framework/tm.py done reviews/reference-aws THREAT --by "Your name"
+python3 framework/tm.py verify reviews/reference-aws THREAT --by "Your name" --artifact main.tf
+python3 framework/tm.py change reviews/reference-aws cloud --by "Your name" --reason "what" --on ELEMENT
+python3 framework/tm.py diff reviews/reference-aws      # what moved since gate 4
+python3 framework/tm.py ai reviews/reference-aws challenge --model opus
+python3 framework/tm.py triage reviews/reference-aws keep p-1 --by "Your name"
+python3 framework/tm.py ai reviews/reference-aws decompose --model opus --doc diagram.png
+python3 framework/tm.py accept-draft reviews/reference-aws --by "Your name"
+```
 
-## Open decisions
+The AI tasks are `decompose`, `threats`, `mitigations` and `challenge`. Built in are `opus`, `sonnet` and `haiku` through the `claude` command, run with no tools. Add others, including self-hosted ones, in `~/.config/threat-model/models.json`:
 
-1. When you work alone, is your own acceptance of a High or Critical enough, or must a second person sign?
-2. For private reviews, which endpoints count as self-hosted? If that model cannot read diagrams well enough, do you decompose by hand, or may a redacted graph go to a hosted model?
-3. What counts as verified: a named person's statement, or only an artifact (IaC, configuration export, posture finding)? From which risk level up?
+```json
+{"models": {"local": {"kind": "openai", "model": "my-model", "base_url": "http://localhost:8080/v1", "self_hosted": true}}}
+```
+
+A review with `"private": true`, or under `reviews/private/`, or given a document from there, goes only to a model marked `self_hosted` whose address is on your own network. A model of kind `command` (a program that reads the prompt and prints the reply) is taken at its word when marked `self_hosted`.
+
+## Choices made
+
+These were open questions. They are set as follows, and can be changed.
+
+1. Working alone, your own acceptance of a High or Critical is enough. It is recorded with your name and the date.
+2. A private review goes only to a self-hosted model. If that model cannot read diagrams, decompose by hand.
+3. Verified means an artifact: a file of code, configuration or test output. It is asked for High and Critical.
 
 ## Sources and limits
 

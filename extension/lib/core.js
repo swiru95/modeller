@@ -19,19 +19,29 @@ function findPython(home, setting) {
 }
 
 class Core {
-  constructor(home, python) {
-    Object.assign(this, { home, python, queue: Promise.resolve() });
+  constructor(home, python, models) {
+    const env = models ? { ...process.env, TM_MODELS: models } : process.env;
+    Object.assign(this, { home, python, env, queue: Promise.resolve() });
+  }
+
+  start(args, timeout) {
+    return new Promise((resolve) => {
+      cp.execFile(this.python, ['-I', path.join(this.home, 'framework', 'tm.py'), ...args],
+        { cwd: this.home, env: this.env, maxBuffer: 64 * 1024 * 1024, timeout },
+        (error, stdout, stderr) => resolve({ ok: !error, stdout, stderr: stderr || (error ? error.message : '') }));
+    });
   }
 
   /** One command at a time, so two writes to review.json never overlap. */
   run(args) {
-    const next = this.queue.then(() => new Promise((resolve) => {
-      cp.execFile(this.python, ['-I', path.join(this.home, 'framework', 'tm.py'), ...args],
-        { cwd: this.home, maxBuffer: 64 * 1024 * 1024, timeout: 60000 },
-        (error, stdout, stderr) => resolve({ ok: !error, stdout, stderr: stderr || (error ? error.message : '') }));
-    }));
+    const next = this.queue.then(() => this.start(args, 60000));
     this.queue = next;
     return next;
+  }
+
+  /** For a model call that only writes its reply to a file: it must not hold up everything else for minutes. */
+  runAside(args) {
+    return this.start(args, 16 * 60000);
   }
 }
 

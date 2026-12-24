@@ -495,7 +495,7 @@ ${host.detach ? '<button data-act="detach" title="Open the map in its own window
     facts("Data it holds", item.assets);
     el(panel, "h4", `Threats (${item.threats.length})`);
     for (const th of item.threats) {
-      const covered = th.status === "covered";
+      const covered = th.status === "covered" || th.status === "verified";
       const row = el(panel, "button", `${covered ? `${MARK[th.hi]} ${th.hi} left` : verdict({ risk: th.hi, sure: th.sure })} · ${th.status} · ${th.title}`, "threat");
       row.style.borderColor = RISK[th.sure || th.hi];
       row.style.borderLeftStyle = covered || th.sure ? "solid" : "dashed";

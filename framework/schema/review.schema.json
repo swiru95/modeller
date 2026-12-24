@@ -308,18 +308,122 @@
         ],
         "properties": {
           "threat": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "decision": {
             "enum": [
-              "dismissed"
+              "dismissed",
+              "accepted",
+              "mitigate",
+              "eliminate",
+              "transfer"
             ]
           },
           "reason": {
             "type": "string",
             "minLength": 1
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "expires": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "owner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "due": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "check": {
+            "type": "string",
+            "minLength": 1
+          },
+          "band": {
+            "enum": [
+              "Info",
+              "Low",
+              "Medium",
+              "High",
+              "Critical"
+            ]
+          },
+          "done": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "by",
+              "at"
+            ],
+            "properties": {
+              "by": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            }
+          },
+          "stale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "over": {
+            "type": "string",
+            "minLength": 1
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "decision": {
+                  "const": "accepted"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "by",
+                "at",
+                "expires",
+                "band"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "decision": {
+                  "enum": [
+                    "mitigate",
+                    "eliminate",
+                    "transfer"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "by",
+                "at",
+                "owner",
+                "due"
+              ]
+            }
+          }
+        ]
       }
     },
     "resolved": {
@@ -342,6 +446,263 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "verifications": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "threat",
+          "by",
+          "at",
+          "file",
+          "sha256"
+        ],
+        "properties": {
+          "threat": {
+            "type": "string",
+            "minLength": 1
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "signoffs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gate",
+          "by",
+          "at",
+          "fingerprint"
+        ],
+        "properties": {
+          "gate": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "fingerprint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseline": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "enum": [
+                  "open",
+                  "conditional",
+                  "assumed",
+                  "planned",
+                  "accepted",
+                  "covered",
+                  "verified",
+                  "reopened",
+                  "rejected",
+                  "Info",
+                  "Low",
+                  "Medium",
+                  "High",
+                  "Critical",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "trigger",
+          "reason",
+          "by",
+          "at"
+        ],
+        "properties": {
+          "trigger": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "facts": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "proposals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "title",
+          "source",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^p-[0-9]+$"
+          },
+          "kind": {
+            "enum": [
+              "threat",
+              "mitigation",
+              "challenge"
+            ]
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "kept",
+              "confirmed",
+              "rejected"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "threat": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stride": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "S",
+                "T",
+                "R",
+                "I",
+                "D",
+                "E"
+              ]
+            }
+          },
+          "severity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "mitigation": {
+            "type": "string"
+          },
+          "control": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "ai",
+              "user"
+            ]
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "triaged": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -420,6 +781,18 @@
             "type": "boolean"
           },
           "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "stale": {
             "type": "string",
             "minLength": 1
           }

@@ -7,9 +7,9 @@ const path = require('path');
 
 const TITLES = {
   components: 'Components', questions: 'Questions', threats: 'Threats', paths: 'Attack paths',
-  controls: 'Existing controls', mitigations: 'Mitigations', scope: 'Objectives and limits',
+  controls: 'Existing controls', mitigations: 'Mitigations', scope: 'Objectives and limits', process: 'Process and sign-off',
 };
-const TABLE_ACTIONS = ['answer', 'show', 'dismiss', 'restore', 'resolve', 'reopen'];
+const TABLE_ACTIONS = ['answer', 'show', 'dismiss', 'restore', 'resolve', 'reopen', 'accept', 'plan', 'done', 'verify', 'sign', 'keep', 'confirm', 'reject'];
 
 /** A page that loads only its own scripts and styles; data arrives by message after "ready". */
 function page(webview, { styles, scripts, body, bodyClass = '' }) {
@@ -190,7 +190,11 @@ class TablePanels {
       restore: () => view.threats.some((t) => t.id === id),
       resolve: () => view.questions.some((q) => q.id === id && q.type === 'design'),
       reopen: () => view.resolved.some((q) => q.id === id),
+      sign: () => view.process.gates.some((g) => String(g.gate) === id),
     };
+    const threat = () => view.threats.some((t) => t.id === id);
+    const proposal = () => view.process.proposals.some((p) => p.id === id);
+    Object.assign(checks, { accept: threat, plan: threat, done: threat, verify: threat, keep: proposal, confirm: proposal, reject: proposal });
     if (checks[message.type]()) this.handlers[message.type === 'answer' ? 'edit' : message.type](id);
     return undefined;
   }

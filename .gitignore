@@ -11,3 +11,6 @@ __pycache__/
 .claude/settings.local.json
 # the GitHub wiki is its own repository
 wiki/
+# AI run logs and drafts stay local
+reviews/**/runs/
+reviews/**/draft.json

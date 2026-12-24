@@ -9,8 +9,8 @@ from .kb import SERVICE_DOC
 
 PAD, HEAD, NODE = 24, 56, (140, 100)  # shared with holo.js so zones do not overlap at the start
 STAGGER = 150  # alternate columns sit nearer or farther, so a long chain uses the depth of the grid
-STATUS = {"open": "open", "conditional": "conditional", "assumed": "assumed, to confirm",
-          "mitigated": "covered", "dismissed": "dismissed"}
+STATES = {"open": "open", "conditional": "conditional", "assumed": "assumed, to confirm", "reopened": "reopened",
+          "planned": "planned", "accepted": "accepted", "covered": "covered", "verified": "verified", "rejected": "dismissed"}
 
 
 def h(value):
@@ -135,7 +135,7 @@ def map_data(graph, cat, result, editable=None):
     worst = lambda ts: max((t["range"][1] for t in ts), key=BANDS.index, default=None)  # what could be
     sure = lambda ts: max((t["floor"] for t in ts if t["floor"]), key=BANDS.index, default=None)  # what the facts prove
     brief = lambda ts: [{"id": t["id"], "title": t["title"], "lo": t["range"][0], "hi": t["range"][1], "sure": t["floor"],
-                         "status": STATUS[t["status"]], "why": t["why"], "control": t["control"],
+                         "status": STATES[t["state"]], "why": t["why"], "control": t["control"],
                          "value": t["value_label"], "mitigation": t["mitigation"], "needs": t["needs"]}
                         for t in sorted(ts, key=lambda t: -BANDS.index(t["range"][1])) if t["status"] != "dismissed"]
     every = list(objects(graph))
@@ -277,26 +277,53 @@ def _questions(result):
             + table(["#", "Question", "Risk depends on it", "Ask", "Answer"], rows, "questions"))
 
 
+def _actions(t):
+    """What can be done with a threat in the state it is in."""
+    out = [button("show", t["on"], "Show on map")]
+    state = t["state"]
+    if state == "rejected":
+        return out[0] + button("restore", t["id"], "Restore")
+    if t["status"] != "mitigated":
+        out += [button("accept", t["id"], "Accept risk"), button("plan", t["id"], "Plan mitigation")]
+    if t["status"] != "mitigated" and t.get("decision", {}).get("decision") == "mitigate":
+        out.append(button("done", t["id"], "Report done"))
+    if t["status"] == "mitigated" and state != "verified":
+        out.append(button("verify", t["id"], "Verify"))
+    if t.get("decision") or state == "verified":
+        out.append(button("restore", t["id"], "Undo decision"))
+    return "".join(out + [button("dismiss", t["id"], "Dismiss")])
+
+
 def _threats(result):
+    held = {p["id"]: p for p in result["process"]["proposals"]}
     rows = []
     for t in result["threats"]:
         refs = " ".join(link(r["url"], r["id"]) for r in t["refs"])
         needs = ", ".join(f"<code>{h(k)}</code>" for k in t["needs"])
-        detail = (f"<div class='muted'>{h(t['control'])}: {h(t['value_label'] or 'unknown')}. Severity {t['severity']} of 4; {h(t['why'])}."
+        if t.get("proposed"):
+            p = held[t["proposed"]]
+            who = p.get("model") or p.get("author")
+            origin = f"Proposed by {h(who)}, {h(p['state'])} by {h(p.get('by'))}. {h(t['detail'])} "
+            basis = f"{origin}Control: {h(t['control'])}."
+        else:
+            basis = f"{h(t['control'])}: {h(t['value_label'] or 'unknown')}."
+        detail = (f"<div class='muted'>{basis} Severity {t['severity']} of 4; {h(t['why'])}."
                   f"{' Depends on ' + needs if needs else ''}</div>")
-        if t["status"] == "dismissed":
+        if t["state"] == "rejected":
             detail += f"<div class='muted'>Dismissed: {h(t['decision']['reason'])}</div>"
-        actions = button("show", t["on"], "Show on map") + button("restore" if t["status"] == "dismissed" else "dismiss", t["id"],
-                                                                  "Restore" if t["status"] == "dismissed" else "Dismiss")
-        over = t["status"] == "dismissed"
+        detail += "".join(f"<div class='muted'>Suggested: {h(x['title'])}. {h(x.get('detail'))} "
+                          f"<span class='chip unknown'>from {h(x.get('model'))}</span></div>" for x in t["suggestions"])
+        note = f"<div class='muted'>{h(t['state_note'])}</div>" if t["state_note"] else ""
+        over = t["state"] == "rejected"
         confirmed = (band(t["floor"]), ranked(t["floor"])) if t["floor"] else ('<span class="muted">-</span>', ' data-sort="-1"')
         could = (('<span class="muted">-</span>', ' data-sort="-1"') if over
                  else (band(t["range"][1]), ranked(t["range"][1])))
-        rows.append((f' data-status="{h(t["status"])}"', [
-            confirmed, could, h(STATUS[t["status"]]), f"<b>{h(t['title'])}</b>{detail}",
-            "".join(f'<span class="stride">{s}</span>' for s in t["stride"]), refs, actions]))
-    buttons = "".join(f'<button data-filter="{s}" aria-pressed="{str(s == "all").lower()}">{h("all" if s == "all" else STATUS[s])}</button>'
-                      for s in ("all", *STATUS))
+        rows.append((f' data-status="{h(t["state"])}"', [
+            confirmed, could, h(STATES[t["state"]]) + note, f"<b>{h(t['title'])}</b>{detail}",
+            "".join(f'<span class="stride">{s}</span>' for s in t["stride"]), refs, _actions(t)]))
+    used = {t["state"] for t in result["threats"]}
+    buttons = "".join(f'<button data-filter="{s}" aria-pressed="{str(s == "all").lower()}">{h("all" if s == "all" else STATES[s])}</button>'
+                      for s in ("all", *STATES) if s == "all" or s in used)
     return f'<div class="bar">{buttons}</div>' + table(["Confirmed", "Could be", "Status", "Threat", "STRIDE", "References", "Actions"],
                                                       rows, "threats")
 
@@ -337,7 +364,10 @@ def _mitigations(result):
                           f"<span class='chip unknown' title='{h(c['provenance'])}, link to {h(c['via'])}'>AI-suggested, unverified</span></li>"
                           for c in m["related"])
         steps = "".join(f"<li>{h(step)}</li>" for step in m["steps"])
-        rows.append(("", [f"<b>{h(m['control'])}</b><ul>{steps}</ul>", h(m["action"]),
+        steps += "".join(f"<li class='muted'>Suggested: {h(x['title'])}. {h(x.get('detail'))} "
+                         f"<span class='chip unknown'>from {h(x.get('model'))}</span></li>" for x in m["suggestions"])
+        decided = "".join(f"<div class='muted'>{h(line)}</div>" for line in m["decided"])
+        rows.append(("", [f"<b>{h(m['control'])}</b><ul>{steps}</ul>", h(m["action"]) + decided,
                           (f"{band(m['before'])} → {band(m['after'])}", ranked(m["before"])), str(len(m["closes"])), h(m["effort"]),
                           f"<ul>{checks}</ul>" if checks else '<span class="muted">none in the knowledge base</span>']))
     return table(["Mitigation", "Action", "Risk", "Threats", "Effort", "Knowledge base"], rows)
@@ -355,6 +385,54 @@ def _scope(graph, result):
                      for k, v in facts)
     rows = [("", [f"<b>{h(n['name'])}</b>", h(n["why"])]) for n in result["not_assessed"]]
     return f"<h3>Objectives</h3><ul>{listed}</ul><h3>Not assessed</h3>" + table(["Where", "Why"], rows)
+
+
+def _process(result):
+    process = result["process"]
+    gates = []
+    for g in process["gates"]:
+        state = {"signed": f"signed by {g['by']} on {g['at']}", "lapsed": f"lapsed: {g['why']}", "open": "not signed"}[g["state"]]
+        blockers = "".join(f"<li>{h(b)}</li>" for b in g["blockers"][:6])
+        more = f"<li>and {len(g['blockers']) - 6} more</li>" if len(g["blockers"]) > 6 else ""
+        action = "" if g["blockers"] or g["state"] == "signed" else button("sign", str(g["gate"]), "Sign")
+        gates.append(("", [(str(g["gate"]), f' data-sort="{g["gate"]}"'), f"<b>{h(g['title'])}</b><div class='muted'>{h(g['who'])}</div>",
+                           h(state), f"<ul>{blockers}{more}</ul>" if blockers else '<span class="muted">nothing</span>', action]))
+    name = lambda i: f"<code>{h(i)}</code>"
+
+    def criterion(c):
+        more = f" and {len(c['detail']) - 6} more" if len(c["detail"]) > 6 else ""
+        left = "" if c["met"] else f"<div class='muted'>{', '.join(name(x) for x in c['detail'][:6])}{more}</div>"
+        return f"<li>{'✔' if c['met'] else '✘'} {h(c['text'])}{left}</li>"
+
+    criteria = "".join(criterion(c) for c in process["criteria"])
+    changes = process["changes"]
+    moved = "".join(f"<li>{h(kind)}: {', '.join(name(i) for i in ids)}</li>" for kind, ids in (changes or {}).items() if ids)
+    since = ('<p class="muted">Gate 4 has never been signed.</p>' if changes is None
+             else f"<ul>{moved or '<li>No change.</li>'}</ul>")
+    titles = {t["id"]: t["title"] for t in result["threats"]}
+    rows = []
+    for p in process["proposals"]:
+        about = p.get("threat") or p.get("target")
+        actions = ""
+        if p["state"] == "proposed":
+            actions = button("keep", p["id"], "Keep") + button("reject", p["id"], "Reject")
+            if p["kind"] == "threat":
+                actions += button("confirm", p["id"], "Confirm it is there")
+        verdict = f"<div class='muted'>{h(p.get('by'))}: {h(p.get('reason'))}</div>" if p.get("by") else ""
+        rows.append((f' data-state="{h(p["state"])}"', [
+            h(p["id"]), h(p["kind"]), h(p["state"]) + verdict,
+            f"<b>{h(p['title'])}</b><div class='muted'>{h(p.get('detail'))}</div>"
+            + (f"<div class='muted'>Why: {h(p['rationale'])}</div>" if p.get("rationale") else ""),
+            h(titles.get(about) or result["names"].get(about) or about), h(p.get("model") or p.get("author")), actions]))
+    kept = "".join(f"<li>{h(model)}: {n['kept']} of {n['proposed']} kept, {n['rejected']} rejected</li>"
+                   for model, n in process["models"].items())
+    log = "".join(f"<li>{h(c['at'])} {h(c['trigger'])}: {h(c['reason'])} <span class='muted'>({h(c['by'])})</span></li>"
+                  for c in process["log"])
+    return ("<h3>Sign-offs</h3>" + table(["Gate", "What is signed", "State", "Still in the way", "Action"], gates)
+            + f"<h3>Good enough when</h3><ul>{criteria}</ul><h3>Since gate 4</h3>{since}"
+            + "<h3>Proposals</h3>" + table(["Id", "Kind", "State", "Proposal", "About", "From", "Decide"], rows)
+            + (f"<h3>Kept by model</h3><ul>{kept}</ul>" if kept else "")
+            + (f"<h3>What changed</h3><ul>{log}</ul>" if log else ""))
 
 
 CSS = """
@@ -401,7 +479,7 @@ document.querySelectorAll("button.sort").forEach(b => b.addEventListener("click"
 def tables(graph, cat, kb, result):
     return {"components": _components(graph, cat, kb), "questions": _questions(result), "threats": _threats(result),
             "paths": _paths(result), "controls": _controls(result), "mitigations": _mitigations(result),
-            "scope": _scope(graph, result)}
+            "scope": _scope(graph, result), "process": _process(result)}
 
 
 def render(graph, cat, kb, result):
@@ -412,7 +490,8 @@ def render(graph, cat, kb, result):
              ("Answers that settle them", top["settle"]),
              ("Open (shown by the facts)", status["open"]), ("Conditional (needs answers)", status["conditional"]),
              ("Assumed (confirm the drawing)", status["assumed"]), ("Covered by a control", status["mitigated"]),
-             ("Facts known", f"{facts['known']} / {facts['total']}")]
+             ("Facts known", f"{facts['known']} / {facts['total']}"),
+             ("Exit criteria met", f"{sum(c['met'] for c in result['process']['criteria'])} / {len(result['process']['criteria'])}")]
     tiles = "".join(f'<div class="tile"><b>{h(v)}</b><span class="muted">{h(k)}</span></div>' for k, v in tiles)
     worst = " ".join(f"{band(b)}: {n}" for b, n in summary["worst_by_band"].items() if n)
     data = json.dumps(map_data(graph, cat, result), ensure_ascii=False).replace("<", "\\u003c")
@@ -421,9 +500,13 @@ def render(graph, cat, kb, result):
     map_css = (here / "holo.css").read_text(encoding="utf-8")
     part = tables(graph, cat, kb, result)
     sections = [("map", "Asset map", '<div class="holo" id="holo"></div>')] + [(key, title, part[key]) for key, title in (
-        ("components", "Components"), ("questions", "Questions and missing information"), ("threats", "Threats"),
+        ("process", "Process and sign-off"), ("components", "Components"), ("questions", "Questions and missing information"), ("threats", "Threats"),
         ("paths", "Attack paths"), ("controls", "Existing controls"), ("mitigations", "Proposed mitigations"),
         ("scope", "Objectives and limits of the analysis"))]
+    used_ai = any(p["source"] == "ai" for p in result["process"]["proposals"]) or any(
+        c.get("reason", "").startswith("accepted a draft") for c in result["process"]["log"])
+    ai_note = ("A model proposed some of this. A person kept or rejected each proposal, and none of it confirms a risk by itself."
+               if used_ai else "No AI ran in this analysis. The architecture comes from review.json.")
     nav = "".join(f'<a href="#{i}">{h(t)}</a>' for i, t, _ in sections)
     body = "".join(f'<section id="{i}"><h2>{h(t)}</h2>{content}</section>' for i, t, content in sections)
     return f"""<!DOCTYPE html>
@@ -440,7 +523,7 @@ the missing facts still allow.</p>
 <h2>How far to trust this</h2>
 <ul class="muted">
 <li>The STRIDE rules, their severities, the control mapping and the risk weights are draft judgement. Nobody has calibrated them.</li>
-<li>No AI ran in this analysis. The architecture comes from review.json.</li>
+<li>{ai_note}</li>
 <li>Privacy threats (LINDDUN) and vendor controls outside AWS and Kubernetes are not covered.</li>
 </ul>
 </main><script>{script}

@@ -412,7 +412,8 @@ def _threats(graph, cat, kb):
             decides = {key for name in lowering for key in variables[name][0]}
             if not sure and (by_value or status == "open"):     # an unsafe value from a drawing needs confirming too
                 decides.add(prop_key)
-                said = ", as the drawing says" if status == "open" and worst == value else ""
+                said = "" if status != "open" or worst != value else (
+                    ", as last answered" if fact.get("stale") else ", as the drawing says")
                 assumed["value"] = f"{prop.replace('_', ' ')} is “{short_label(definition, worst)}”{said}"
                 if pending:
                     assumed["value"] = "the access policy lets anyone in"
@@ -421,7 +422,7 @@ def _threats(graph, cat, kb):
 
             identifier = f"{rule['id']}:{obj['id']}"
             decision = decisions.get(identifier)
-            if decision and decision["decision"] == "dismissed":
+            if decision and decision["decision"] == "dismissed" and not decision.get("stale"):
                 status = "dismissed"
             checks = []
             for key in [*obj["services"], "kubernetes" if obj["k8s"] else None]:
@@ -445,6 +446,8 @@ def _threats(graph, cat, kb):
                 "compensating": compensating, "mitigation": rule["mitigation"].format(**obj["names"]),
                 "recommend": rule["recommend"], "effort": rule["effort"],
                 "after": score(rule["recommend"], factors)["band"],
+                # how bad it would be with the control absent: decides which threats need an artifact to be verified
+                "stake": max((score(v, factors)["band"] for v in allowed), key=BANDS.index),
                 "refs": [kb.threats[r] for r in rule["refs"] if r in kb.threats],
                 "checks": checks,
                 "related": kb.related(rule["refs"], obj["services"][0], {c["ref"] for c in checks}),
@@ -452,8 +455,60 @@ def _threats(graph, cat, kb):
             if decision:
                 threat["decision"] = decision
             out.append(threat)
+    out += _proposed(graph, every, decisions, actors, critical)
     out.sort(key=lambda t: (t["status"] in ("mitigated", "dismissed"), -BANDS.index(t["range"][1]),
                             t["status"] != "open", -t["score"], t["id"]))
+    return out
+
+
+def _proposed(graph, every, decisions, actors, critical):
+    """Threats a person or a model proposed and a reviewer kept: no rule, so they rest on the graph and the severity.
+
+    Kept means it might be there (conditional); confirmed means the reviewer says it is (open).
+    """
+    targets = {o["id"]: o for o in every if o["on"] in ("element", "boundary", "call")}
+    out = []
+    for p in graph.review.get("proposals", []):
+        obj = targets.get(p.get("target"))
+        if p["kind"] != "threat" or p["state"] not in ("kept", "confirmed") or not obj:
+            continue
+        identifier = f"proposed:{p['id']}"
+        decision = decisions.get(identifier)
+        exposure = "partner" if "insider" in actors and obj["exposure"] == "internal" else obj["exposure"]
+        level, open_facts, low = graph.data_level(obj["assets"]) if obj["assets"] else ("unknown", [], 0)
+        variables = {"data": (open_facts, LEVELS[low:])} if level == "unknown" and open_facts else {}
+        base = {"exposure": exposure, "authn": "none" if obj["authn"] == "unknown" else obj["authn"],
+                "privilege": "unknown", "blast_radius": "unknown", "compensating": "none", "data": level}
+        rule = {"severity": p.get("severity", 2), "property": None, "ok": []}
+        score = lambda v, f: _score(rule, v, f, critical)
+        head, _, factors, (lowest, highest), spread, lowering, _ = assess(score, [None], variables, base)
+        status = "open" if p["state"] == "confirmed" else "conditional"
+        floor = lowest if status == "open" else None
+        band_range = (lowest if status == "open" else BANDS[0], highest)
+        fact = None
+        if decision and decision["decision"] == "dismissed" and not decision.get("stale"):
+            status, floor = "dismissed", None
+        elif decision and decision.get("done") and not decision.get("stale"):
+            status, floor, band_range = "mitigated", None, ("Low", "Low")
+            fact = {"source": "user", "status": "known", "evidence": {"note": f"reported done by {decision['done']['by']}"}}
+        threat = {
+            "id": identifier, "rule": identifier, "stride": list(p.get("stride", [])), "title": p["title"],
+            "on": obj["id"], "kind": obj["on"], "elements": obj["elements"], "status": status, "property": None,
+            "key": identifier, "value": None, "value_label": "reported done" if status == "mitigated" else None,
+            "fact": fact, "inferred": False, "severity": rule["severity"], "band": head["band"], "score": head["score"],
+            "range": band_range, "floor": floor,
+            "basis": (head, factors, "confidentiality", {name: True for name in lowering}, "data" in variables,
+                      graph.waived(obj["assets"], False)),
+            "rules_fired": head["rules"], "spread": spread, "needs": sorted(spread),
+            "decides": sorted({key for name in lowering for key in variables[name][0]}), "grants": None,
+            "control": p.get("control") or "Proposed control", "compensating": [],
+            "mitigation": p.get("mitigation") or "No mitigation has been proposed.", "recommend": None, "effort": "medium",
+            "after": "Low", "stake": highest, "refs": [], "checks": [], "related": [], "proposed": p["id"],
+            "detail": p.get("detail", ""),
+        }
+        if decision:
+            threat["decision"] = decision
+        out.append(threat)
     return out
 
 
@@ -553,13 +608,16 @@ def questions(graph, cat, found):
                 if status == "unknown" and fact.get("source") == "user":
                     waiting = (fact.get("evidence") or {}).get("note") or "asked"
                 out[key] = _question(key, "missing", obj["id"], name, text, why, d["ask"], d["values"], waiting=waiting,
+                                     asked_by=fact.get("by") if waiting else None,
                                      group=f"{obj['kind']}:{obj.get('origin', '')}")
             elif not trusted(fact):
                 value = ", ".join(fact["value"]) if isinstance(fact["value"], list) else fact["value"]
                 label = short_label(d, fact["value"])
-                out[key] = _question(key, "confirm", obj["id"], name,
-                                     f"{text} The document suggests: {label}. Is that right?", why, d["ask"], d["values"],
-                                     waiting=fact.get("asked"), group=f"confirm:{key}")
+                claim = (f"Last answer: {label}. It may be out of date ({fact['stale']}). Is it still true?"
+                         if fact.get("stale") else f"The document suggests: {label}. Is that right?")
+                out[key] = _question(key, "confirm", obj["id"], name, f"{text} {claim}", why, d["ask"], d["values"],
+                                     waiting=fact.get("asked"), asked_by=fact.get("by") if fact.get("asked") else None,
+                                     group=f"confirm:{key}")
     for t in found:
         if t["status"] == "dismissed":
             continue
@@ -573,7 +631,9 @@ def questions(graph, cat, found):
                 q["worst"] = t["range"][1]
             if q["best"] is None or BANDS.index(t["range"][0]) < BANDS.index(q["best"]):
                 q["best"] = t["range"][0]
-    live = [t for t in found if t["status"] in ("open", "conditional", "assumed")]
+    # an accepted or planned threat has its decision: its unknowns no longer drive the interview
+    live = [t for t in found if t["status"] in ("open", "conditional", "assumed")
+            and t.get("state") not in ("accepted", "planned")]
     for tier, band in ((1, "Critical"), (2, "High")):  # the facts that decide the Criticals, then the Highs
         for t in live:
             if t["range"][1] != band or t["floor"] == band:

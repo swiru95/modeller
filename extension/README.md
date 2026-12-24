@@ -28,6 +28,9 @@ Pick the hexagon icon in the activity bar. With no review open, it offers the ex
 | Reject a threat | The circle-slash icon on the threat, with a reason. Restore it the same way |
 | Wide tables | The table icon on a view's title |
 | Questions for a team | The copy icon on the Questions view |
+| Decide on a threat | Right-click it: accept the risk, plan a mitigation; report it done and verify it with a file |
+| Sign off | The **Process** view: five gates, the exit criteria and what changed since the last signature |
+| Use an AI model | **Run AI step** on the Process view. A model only proposes; hosted models are asked about first |
 
 ## Test
 

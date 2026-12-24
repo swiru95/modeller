@@ -41,6 +41,7 @@ async function check() {
   await map.whenReady();
   step('map tab loaded its data');
 
+  await vscode.workspace.getConfiguration('threatModel').update('reviewer', 'Test Reviewer', vscode.ConfigurationTarget.Global);
   const threat = () => state.view.threats.find((t) => t.id === 'spoof-external:customer~order-api');
   assert.strictEqual(threat().status, 'conditional');
   assert.ok(await vscode.commands.executeCommand('threatModel.answer', 'customer~order-api.authentication', 'none', 'extension test'));
@@ -65,6 +66,36 @@ async function check() {
     assert.ok(editor.document.lineAt(editor.selection.active.line).text.includes(`"${id}"`), `openSource ${key}`);
   }
   step('open in review.json lands on the object');
+
+  // the process: decide, verify, take a proposal through, record a change
+  const flood = () => state.view.threats.find((t) => t.id === 'flood:order-api');
+  assert.ok(await vscode.commands.executeCommand('threatModel.acceptRisk', { threat: 'flood:order-api' }, 'lab', new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10)));
+  assert.strictEqual(flood().state, 'accepted');
+  assert.ok(await vscode.commands.executeCommand('threatModel.restore', { threat: 'flood:order-api' }));
+  assert.ok(await vscode.commands.executeCommand('threatModel.answer', 'customer~order-api.authentication', 'none', 'extension test'));
+  assert.ok(await vscode.commands.executeCommand('threatModel.planMitigation', { threat: threat().id }, { owner: 'api', due: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10), check: '401 without a token' }));
+  assert.strictEqual(threat().state, 'planned');
+  assert.ok(await vscode.commands.executeCommand('threatModel.markDone', { threat: threat().id }));
+  assert.strictEqual(threat().state, 'covered');
+  const artifact = path.join(state.dir, 'api.tf');
+  fs.writeFileSync(artifact, 'authorizer = jwt\n');
+  assert.ok(await vscode.commands.executeCommand('threatModel.verifyControl', { threat: threat().id }, artifact));
+  assert.strictEqual(threat().state, 'verified');
+  assert.strictEqual(state.view.threats.find((t) => t.id === threat().id).decision.by, 'Test Reviewer');
+  step('accept, plan, done and verify move a threat through its states');
+
+  // a reply as a model would give it, filed the way the extension files one
+  assert.ok(state.view.models.some((m) => m.name === 'opus' && !m.selfHosted), 'models are offered');
+  const reply = path.join(state.dir, 'reply.json');
+  fs.writeFileSync(reply, JSON.stringify({ threats: [{ target: 'order-api', title: 'Price is taken from the client', stride: ['T'], severity: 3, rationale: 'orders' }] }));
+  require('child_process').execFileSync(process.env.TM_PYTHON, ['-I', process.env.TM_CLI, 'ai-ingest', state.dir, 'threats', reply, '--model', 'test model']);
+  await until('the proposal to show', () => state.view.process.proposals.length === 1);
+  assert.ok(trees.process.find('p-1'), 'the proposal is in the process view');
+  assert.ok(await vscode.commands.executeCommand('threatModel.keepProposal', { proposal: 'p-1' }));
+  assert.ok(state.view.threats.some((t) => t.id === 'proposed:p-1' && t.state === 'conditional'));
+  await vscode.commands.executeCommand('threatModel.table.process');
+  step('a proposal waits, is kept, and becomes a threat');
+  assert.deepStrictEqual([...new Set(state.view.parts.map((p) => p.kind))], ['element', 'boundary', 'data', 'flow']);
 
   await vscode.commands.executeCommand('threatModel.reveal', { target: 'order-api' });
   await pause('docked');

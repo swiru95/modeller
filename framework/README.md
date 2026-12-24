@@ -1,7 +1,9 @@
 # Design review and threat modelling
 
 PASTA as the process, STRIDE as the threat finder, over a graph of the architecture. This is step 1:
-the model and the rules, with no AI. It uses the knowledge base in `../data-schema`.
+the model, the rules, the review process and the AI gateway. The rules alone compute risk; a model only
+proposes. It uses the knowledge base in `../data-schema`. The process and its commands are described in
+[docs/threat-modelling-process.md](../docs/threat-modelling-process.md).
 
 ## Run
 
@@ -63,5 +65,5 @@ makes no network requests.
 
 ## Not done yet
 
-Decomposition from a diagram (step 2), AI threats and mitigations (step 4), privacy threats and Azure, M365 and on-premises coverage (step 5). Rules, severities,
+Parsers for Terraform, Bicep and Kubernetes files, privacy threats, and rules for Azure, M365 and on-premises. Rules, severities,
 control mappings and risk weights are unreviewed drafts.

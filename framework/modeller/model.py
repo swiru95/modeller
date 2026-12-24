@@ -45,6 +45,9 @@ def check_references(review, cat, graph):
                 errors.append(f"duplicate id: {obj['id']}")
             seen.add(obj["id"])
 
+    for section, key in (("proposals", "id"), ("decisions", "threat"), ("verifications", "threat"), ("signoffs", "gate")):
+        values = [x[key] for x in review.get(section, [])]
+        errors += [f"{section}: {v} appears twice" for v in sorted({v for v in values if values.count(v) > 1}, key=str)]
     if "objectives" in seen:
         errors.append("objectives: reserved id")
     parents = {b["id"]: b.get("parent") for b in review["boundaries"]}

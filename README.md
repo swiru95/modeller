@@ -2,7 +2,9 @@
 
 Describe an architecture as a graph, and get a holographic map of it in VS Code, the security facts that
 are still missing, the threats (PASTA as the process, STRIDE to find them), what already protects it and
-what to change. This is an early personal lab project.
+what to change. Decisions, sign-offs and change tracking take the review to an end and keep it true, and an
+AI model of your choice can draft the system from a diagram and propose what the rules miss. This is an early
+personal lab project.
 
 ## It does not run from a clone alone
 
@@ -23,6 +25,7 @@ is not in the repository, because much of its source material is licensed. The c
 | [framework](framework/README.md) | The model, the rules and the command line |
 | [extension](extension/README.md) | The VS Code extension |
 | `reviews/reference-aws` | The example review |
+| [docs/threat-modelling-process.md](docs/threat-modelling-process.md) | The process: steps, sign-offs, exit criteria, AI use |
 
 The [wiki](https://github.com/swiru95/modeller/wiki) is the usage guide, with screenshots.
 

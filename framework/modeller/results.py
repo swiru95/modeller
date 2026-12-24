@@ -4,6 +4,7 @@ from functools import lru_cache
 from .engine import BANDS, fact_of, objects, properties, questions, threats
 from .graph import Graph, excluded, trusted, value_of
 from .model import check_references, check_schema
+from .process import apply_states, assess, kept_by_model
 
 EFFORT = {"low": 0, "medium": 1, "high": 2}
 MAX_HOPS = 6
@@ -59,10 +60,14 @@ def mitigations(found, names):
         m = out.setdefault(t["rule"], {"id": f"M:{t['rule']}", "control": t["control"], "set": t["recommend"],
                                        "property": t["property"], "effort": t["effort"], "action": "confirm or implement",
                                        "targets": [], "closes": [], "before": "Info", "after": "Info",
-                                       "checks": [], "related": [], "steps": []})
+                                       "checks": [], "related": [], "steps": [], "decided": [], "suggestions": []})
         m["targets"].append({"on": t["on"], "name": names.get(t["on"], t["on"]), "key": t["key"]})
         m["closes"].append(t["id"])
         m["steps"].append(t["mitigation"])
+        if t["state"] in ("accepted", "planned"):
+            m["decided"].append(f"{names.get(t['on'], t['on'])}: {t['state_note']}")
+        m["suggestions"] += [{"title": p["title"], "detail": p.get("detail", ""), "model": p.get("model")}
+                             for p in t["suggestions"]]
         if t["status"] == "open":
             m["action"] = "implement"
         m["before"] = max(m["before"], t["range"][1], key=BANDS.index)
@@ -364,11 +369,12 @@ def headline(found, questions):
             "settle": len({key for t in possible for key in t["decides"]} & asked)}
 
 
-def analyse(review, cat, kb):
+def analyse(review, cat, kb, directory=None):
+    """directory: where review.json lives; evidence files are looked for there, and without it nothing is verified."""
     check_schema(review)
     graph = Graph(review, cat["classes"])
     check_references(review, cat, graph)
-    found = threats(graph, cat, kb)
+    found = apply_states(review, threats(graph, cat, kb), directory)
     live = [t for t in found if t["status"] in LIVE]
     names = {i: x["name"] for group in (graph.elements, graph.boundaries) for i, x in group.items()}
     for obj in objects(graph):
@@ -377,6 +383,7 @@ def analyse(review, cat, kb):
         elif obj["on"] == "call":
             names[obj["id"]] = f"{obj['names']['origin']} → {obj['names']['target']}"
     open_questions, resolved = questions(graph, cat, found)
+    targets = {o["id"] for o in objects(graph)}
     summary = {
         "status": {s: sum(t["status"] == s for t in found) for s in ("open", "conditional", "assumed", "mitigated", "dismissed")},
         "open_by_band": {b: sum(t["status"] == "open" and t["band"] == b for t in found) for b in BANDS[::-1]},
@@ -385,7 +392,16 @@ def analyse(review, cat, kb):
     }
     paths, paths_total = attack_paths(graph, found)
     summary["headline"] = headline(found, open_questions)
+    summary["states"] = {s: sum(t["state"] == s for t in found) for s in (
+        "open", "conditional", "assumed", "planned", "accepted", "covered", "verified", "reopened", "rejected")}
+    gates, criteria, changes = assess(review, found, open_questions)
+    process = {"gates": gates, "criteria": criteria, "changes": changes, "good_enough": all(c["met"] for c in criteria),
+               "proposals": review.get("proposals", []), "models": kept_by_model(review), "log": review.get("changes", [])}
+    unplaced = [{"id": p["id"], "name": p["title"], "why": "A kept proposal points at something the drawing no longer has"}
+                for p in review.get("proposals", [])
+                if p["kind"] == "threat" and p["state"] in ("kept", "confirmed") and p.get("target") not in targets]
     result = {"review": review["review"], "summary": summary, "threats": found, "questions": open_questions,
               "resolved": resolved, "controls": controls(graph, found), "mitigations": mitigations(found, names),
-              "attack_paths": paths, "not_assessed": not_assessed(graph, cat, found, paths_total), "names": names}
+              "attack_paths": paths, "not_assessed": not_assessed(graph, cat, found, paths_total) + unplaced,
+              "names": names, "process": process}
     return graph, result
