@@ -23,9 +23,9 @@ async function findReviews() {
   return files.map((f) => f.fsPath).filter(isReview).map((f) => path.dirname(f)).sort();
 }
 
-const template = (id, name) => ({
+const template = (id, name, secret = false) => ({
   schema_version: '0.1.0',
-  review: { id, name, private: false },
+  review: { id, name, private: secret },
   objectives: { business_purpose: 'Describe what the system is for.' },
   boundaries: [{ id: 'internet', type: 'internet', name: 'Internet' }, { id: 'cloud', type: 'account', name: 'Cloud account' }],
   elements: [
@@ -388,16 +388,24 @@ async function activate(context) {
     if (picked) await load(picked.dir);
   });
   register('openExample', async () => { await load(path.join(home, 'reviews', 'reference-aws')); map.open(); });
-  register('createReview', async (given) => {
+  register('createReview', async (given, kept) => {
     const root = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0].uri.fsPath;
     if (!root) return vscode.window.showInformationMessage('Threat Model: open a folder first.');
     const name = given || await vscode.window.showInputBox({ title: 'Name of the system to review', validateInput: (v) => (/[a-z0-9]/i.test(v) ? null : 'Give it a name') });
     if (!name) return undefined;
     const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    const dir = path.join(root, 'reviews', id);
+    // asked every time, private first: a review says where a system is weak, and a folder may be a public repository
+    const secret = kept !== undefined ? kept : ((await vscode.window.showQuickPick([
+      { label: 'Private', detail: 'A real system. Only self-hosted models may read it, and git ignores it (reviews/private/)', secret: true },
+      { label: 'Not private', detail: 'An example or a practice run. It may be sent to hosted models and committed with the folder', secret: false },
+    ], { title: `${name}: is it private?`, ignoreFocusOut: true })) || {}).secret;
+    if (secret === undefined) return undefined;
+    const parent = path.join(root, 'reviews', ...(secret ? ['private'] : []));
+    const dir = path.join(parent, id);
     if (fs.existsSync(path.join(dir, 'review.json'))) return vscode.window.showErrorMessage(`Threat Model: ${id} already exists.`);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'review.json'), `${JSON.stringify(template(id, name), null, 2)}\n`);
+    if (secret && !fs.existsSync(path.join(parent, '.gitignore'))) fs.writeFileSync(path.join(parent, '.gitignore'), '*\n');
+    fs.writeFileSync(path.join(dir, 'review.json'), `${JSON.stringify(template(id, name, secret), null, 2)}\n`);
     await load(dir);
     await openSource();
     return map.open(true);

@@ -1,0 +1,2065 @@
+{
+  "schema_version": "0.1.0",
+  "review": {
+    "id": "plant-telemetry",
+    "name": "Plant telemetry",
+    "private": false
+  },
+  "objectives": {
+    "business_purpose": "Plant telemetry collects machine data from one packaging plant and sends it to a cloud data platform so engineers can watch line health, plan maintenance and tune recipes, and the cloud can send recipes back to the lines."
+  },
+  "boundaries": [
+    {
+      "id": "internet",
+      "type": "internet",
+      "name": "Internet"
+    },
+    {
+      "id": "aws-account",
+      "type": "account",
+      "name": "AWS account",
+      "facts": {
+        "admin_mfa": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Two cloud engineers administer the AWS account through single sign-on with MFA."
+          }
+        },
+        "audit_trail": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "CloudTrail is enabled."
+          }
+        }
+      }
+    },
+    {
+      "id": "cloud-vpc",
+      "type": "vpc",
+      "name": "Cloud VPC",
+      "parent": "aws-account",
+      "facts": {
+        "flow_logs": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "VPC flow logs are enabled."
+          }
+        }
+      }
+    },
+    {
+      "id": "public-subnet",
+      "type": "subnet",
+      "name": "Public subnet",
+      "parent": "cloud-vpc",
+      "facts": {
+        "internet_route": {
+          "value": "yes",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The engineering dashboard is reachable from the internet through an Application Load Balancer."
+          }
+        }
+      }
+    },
+    {
+      "id": "private-subnet",
+      "type": "subnet",
+      "name": "Private subnet",
+      "parent": "cloud-vpc",
+      "facts": {
+        "internet_route": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The cloud services run on Amazon ECS in a private subnet."
+          }
+        }
+      }
+    },
+    {
+      "id": "packaging-plant",
+      "type": "site",
+      "name": "Packaging plant"
+    },
+    {
+      "id": "ot-network",
+      "type": "subnet",
+      "name": "OT network",
+      "parent": "packaging-plant"
+    },
+    {
+      "id": "plant-dmz",
+      "type": "subnet",
+      "name": "Plant DMZ",
+      "parent": "packaging-plant",
+      "facts": {
+        "internet_route": {
+          "value": "yes",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The jump host is reachable from the internet on its remote desktop port."
+          }
+        }
+      }
+    },
+    {
+      "id": "office-network",
+      "type": "corporate",
+      "name": "Office network",
+      "parent": "packaging-plant"
+    }
+  ],
+  "elements": [
+    {
+      "id": "process-engineer",
+      "class": "actor",
+      "name": "Process engineer",
+      "boundary": "office-network",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Process engineers use the engineering dashboard and sign in with company single sign-on and MFA."
+          }
+        }
+      }
+    },
+    {
+      "id": "line-operator",
+      "class": "actor",
+      "name": "Line operator",
+      "boundary": "ot-network",
+      "facts": {
+        "credential_strength": {
+          "value": "password",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The HMI panels have one shared login per line."
+          }
+        }
+      }
+    },
+    {
+      "id": "machine-vendor",
+      "class": "actor",
+      "name": "Machine vendor",
+      "boundary": "internet",
+      "facts": {
+        "credential_strength": {
+          "value": "password",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "with one shared account"
+          }
+        }
+      }
+    },
+    {
+      "id": "contractor",
+      "class": "actor",
+      "name": "Contractor",
+      "boundary": "internet"
+    },
+    {
+      "id": "plant-it-technician",
+      "class": "actor",
+      "name": "Plant IT technician",
+      "boundary": "packaging-plant",
+      "facts": {
+        "credential_strength": {
+          "value": "password",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "administers the plant DMZ with a local administrator account"
+          }
+        }
+      }
+    },
+    {
+      "id": "cloud-engineers",
+      "class": "actor",
+      "name": "Cloud engineers",
+      "boundary": "aws-account",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "administer the AWS account through single sign-on with MFA"
+          }
+        }
+      }
+    },
+    {
+      "id": "cloud-developers",
+      "class": "actor",
+      "name": "Cloud developers",
+      "boundary": "internet"
+    },
+    {
+      "id": "two-reviewers",
+      "class": "actor",
+      "name": "Two reviewers",
+      "boundary": "internet"
+    },
+    {
+      "id": "aws-deploy-role",
+      "class": "identity",
+      "name": "AWS deploy role",
+      "boundary": "aws-account",
+      "facts": {
+        "privilege": {
+          "value": "least_privilege",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| AWS deploy role | GitHub Actions deploy job | short-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "credential_type": {
+          "value": "short_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| AWS deploy role | GitHub Actions deploy job | short-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "vpn-pre-shared-key",
+      "class": "identity",
+      "name": "VPN pre-shared key",
+      "boundary": "plant-dmz",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| VPN pre-shared key | Plant gateway VPN | long-lived | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "gateway-client-certificate",
+      "class": "identity",
+      "name": "Gateway client certificate",
+      "boundary": "plant-dmz",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Gateway client certificate | Plant gateway | long-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "privilege": {
+          "value": "least_privilege",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Gateway client certificate | Plant gateway | long-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "historian-sql-login",
+      "class": "identity",
+      "name": "Historian SQL login",
+      "boundary": "plant-dmz",
+      "facts": {
+        "privilege": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian SQL login | Line collectors | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian SQL login | Line collectors | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "line-collector",
+      "class": "compute",
+      "name": "Line collector",
+      "boundary": "ot-network",
+      "facts": {
+        "image_assurance": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Line collector | no | | | | in code | | none | none |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "input_validation": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Line collector | no | | | | in code | | none | none |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "in_code_or_env",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Line collector | no | | | | in code | | none | none |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Line collector | no | | | | in code | | none | none |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "plc",
+      "class": "compute",
+      "name": "PLC",
+      "boundary": "ot-network",
+      "component_types": [
+        "iot"
+      ]
+    },
+    {
+      "id": "hmi-panel",
+      "class": "compute",
+      "name": "HMI panel",
+      "boundary": "ot-network",
+      "component_types": [
+        "iot"
+      ]
+    },
+    {
+      "id": "plant-gateway",
+      "class": "compute",
+      "name": "Plant gateway",
+      "boundary": "plant-dmz",
+      "facts": {
+        "input_validation": {
+          "value": "partial",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | partial | | idempotent | | environment variables | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "idempotent",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | partial | | idempotent | | environment variables | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "in_code_or_env",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | partial | | idempotent | | environment variables | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | partial | | idempotent | | environment variables | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | partial | | idempotent | | environment variables | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "remote-access-jump-host",
+      "class": "compute",
+      "name": "Remote access jump host",
+      "boundary": "plant-dmz"
+    },
+    {
+      "id": "engineering-dashboard",
+      "class": "compute",
+      "name": "Engineering dashboard",
+      "boundary": "private-subnet",
+      "component_types": [
+        "web_app_hosting"
+      ],
+      "service": "aws:ecs",
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Engineering dashboard | yes | | | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "secrets_manager",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Engineering dashboard | yes | | | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "least_privilege_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Engineering dashboard | yes | | | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Engineering dashboard | yes | | | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Engineering dashboard | yes | | | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "recipe-service",
+      "class": "compute",
+      "name": "Recipe service",
+      "boundary": "private-subnet",
+      "service": "aws:ecs",
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe service | yes | | | | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "secrets_manager",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe service | yes | | | | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "least_privilege_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe service | yes | | | | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe service | yes | | | | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "security_events",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe service | yes | | | | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "telemetry-ingest-service",
+      "class": "compute",
+      "name": "Telemetry ingest service",
+      "boundary": "private-subnet",
+      "service": "aws:ecs",
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | yes | yes | idempotent | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "rate_limiting": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | yes | yes | idempotent | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "idempotent",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | yes | yes | idempotent | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "no_secrets",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | yes | yes | idempotent | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "least_privilege_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | yes | yes | idempotent | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | yes | yes | idempotent | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | yes | yes | idempotent | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "lake-loader",
+      "class": "compute",
+      "name": "Lake loader",
+      "boundary": "cloud-vpc",
+      "service": "aws:firehose",
+      "facts": {
+        "secrets_handling": {
+          "value": "no_secrets",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Lake loader | | | | | no secrets | least privilege role | scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "least_privilege_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Lake loader | | | | | no secrets | least privilege role | scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Lake loader | | | | | no secrets | least privilege role | scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "application-load-balancer",
+      "class": "network",
+      "name": "Application Load Balancer",
+      "boundary": "public-subnet",
+      "component_types": [
+        "load_balancer"
+      ],
+      "service": "aws:alb",
+      "facts": {
+        "reachable_from": {
+          "value": "internet",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The engineering dashboard is reachable from the internet through an Application Load Balancer."
+          }
+        }
+      }
+    },
+    {
+      "id": "plant-firewall",
+      "class": "network",
+      "name": "Plant firewall",
+      "boundary": "packaging-plant",
+      "component_types": [
+        "firewall_waf",
+        "firewall"
+      ],
+      "facts": {
+        "ruleset": {
+          "value": "permissive",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The plant firewall allows all traffic between the plant DMZ and the OT network."
+          }
+        },
+        "waf_mode": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: infrastructure.png shows a firewall with no WAF"
+          }
+        }
+      }
+    },
+    {
+      "id": "site-vpn-device",
+      "class": "network",
+      "name": "Site VPN device",
+      "boundary": "plant-dmz",
+      "component_types": [
+        "network",
+        "vpn"
+      ],
+      "facts": {
+        "vpn_authentication": {
+          "value": "pre_shared_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The VPN uses a pre-shared key."
+          }
+        }
+      }
+    },
+    {
+      "id": "aws-site-to-site-vpn",
+      "class": "network",
+      "name": "AWS Site-to-Site VPN",
+      "boundary": "private-subnet",
+      "component_types": [
+        "network",
+        "vpn"
+      ],
+      "service": "aws:vpn",
+      "facts": {
+        "vpn_authentication": {
+          "value": "pre_shared_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: infrastructure.png labels the VPN link IPsec, pre-shared key"
+          }
+        }
+      }
+    },
+    {
+      "id": "office-pcs",
+      "class": "compute",
+      "name": "Office PCs",
+      "boundary": "office-network"
+    },
+    {
+      "id": "historian-database",
+      "class": "data_store",
+      "name": "Historian database",
+      "boundary": "plant-dmz",
+      "component_types": [
+        "relational_db"
+      ],
+      "service": "microsoft:sqlserver",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian database | not encrypted | no | the network | enabled | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian database | not encrypted | no | the network | enabled | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "network",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian database | not encrypted | no | the network | enabled | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian database | not encrypted | no | the network | enabled | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "deletion_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian database | not encrypted | no | the network | enabled | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian database | not encrypted | no | the network | enabled | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "change_tracking": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Historian database | not encrypted | no | the network | enabled | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "backup-file-share",
+      "class": "data_store",
+      "name": "Backup file share",
+      "boundary": "plant-dmz",
+      "component_types": [
+        "file_block_storage"
+      ]
+    },
+    {
+      "id": "recipe-store",
+      "class": "data_store",
+      "name": "Recipe store",
+      "boundary": "private-subnet",
+      "component_types": [
+        "relational_db"
+      ],
+      "service": "aws:rds",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "customer_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe store | customer key | no | callers only | tested | yes | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe store | customer key | no | callers only | tested | yes | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "callers_only",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe store | customer key | no | callers only | tested | yes | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "tested",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe store | customer key | no | callers only | tested | yes | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "deletion_protection": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe store | customer key | no | callers only | tested | yes | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe store | customer key | no | callers only | tested | yes | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "change_tracking": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe store | customer key | no | callers only | tested | yes | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "data-lake",
+      "class": "data_store",
+      "name": "Data lake",
+      "boundary": "cloud-vpc",
+      "component_types": [
+        "object_storage"
+      ],
+      "service": "aws:s3",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Data lake | provider key | no | callers only | | | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Data lake | provider key | no | callers only | | | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "callers_only",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Data lake | provider key | no | callers only | | | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "telemetry-stream",
+      "class": "integration",
+      "name": "Telemetry stream",
+      "boundary": "cloud-vpc",
+      "component_types": [
+        "messaging"
+      ],
+      "service": "aws:kinesis",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry stream | provider key | least privilege | | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_policy": {
+          "value": "least_privilege",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry stream | provider key | least privilege | | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "quota": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry stream | provider key | least privilege | | yes |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "github-repository",
+      "class": "compute",
+      "name": "GitHub repository",
+      "boundary": "internet",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "github-actions-build",
+      "class": "compute",
+      "name": "GitHub Actions build",
+      "boundary": "internet",
+      "component_types": [
+        "ci_cd"
+      ],
+      "facts": {
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: cicd.png shows GitHub Actions build, tests, image scan"
+          }
+        }
+      }
+    },
+    {
+      "id": "github-actions-deploy",
+      "class": "compute",
+      "name": "GitHub Actions deploy job",
+      "boundary": "internet",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "amazon-ecr",
+      "class": "data_store",
+      "name": "Amazon ECR",
+      "boundary": "internet",
+      "component_types": [
+        "container_registry"
+      ],
+      "service": "aws:ecr"
+    },
+    {
+      "id": "aws-cloudtrail",
+      "class": "security_service",
+      "name": "AWS CloudTrail",
+      "boundary": "aws-account",
+      "component_types": [
+        "logging_monitoring"
+      ],
+      "service": "aws:cloudtrail"
+    }
+  ],
+  "data_assets": [
+    {
+      "id": "machine-telemetry",
+      "name": "Machine telemetry",
+      "facts": {
+        "classification": {
+          "value": "internal",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Machine telemetry is internal and is stored in the historian database and the data lake."
+          }
+        },
+        "availability_need": {
+          "value": "medium",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The business need is medium."
+          }
+        }
+      }
+    },
+    {
+      "id": "recipes",
+      "name": "Recipes",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Recipes are confidential and are stored in the recipe store and the historian database."
+          }
+        },
+        "availability_need": {
+          "value": "critical",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The business need is critical."
+          }
+        }
+      }
+    },
+    {
+      "id": "operator-shift-logs",
+      "name": "Operator shift logs",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "They are confidential personal data, stored in the historian database."
+          }
+        },
+        "categories": {
+          "value": [
+            "personal"
+          ],
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Operator shift logs hold operator names."
+          }
+        }
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "f1",
+      "source": "line-collector",
+      "target": "plc",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "reads values and recipe parameters",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Line collector | PLC | reads and recipe parameters | not encrypted | not at all | anything | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f2",
+      "source": "line-collector",
+      "target": "historian-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes telemetry",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Line collector | Historian database | telemetry | not encrypted | password | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f3",
+      "source": "plant-gateway",
+      "target": "historian-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads new rows",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | Historian database | telemetry | not encrypted | password | | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f4",
+      "source": "plant-gateway",
+      "target": "telemetry-ingest-service",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "sends telemetry",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "mutual_tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | Telemetry ingest service | telemetry | mutual TLS | mutual TLS | fine grained | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f5",
+      "source": "recipe-service",
+      "target": "plant-gateway",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "recipe updates",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "vpn",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Recipe service | Plant gateway | recipe updates | VPN | | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f6",
+      "source": "plant-gateway",
+      "target": "line-collector",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "recipe updates",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Plant gateway | Line collector | recipe updates | not encrypted | not at all | anything | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f7",
+      "source": "telemetry-ingest-service",
+      "target": "telemetry-stream",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes telemetry",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Telemetry ingest service | Telemetry stream | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f8",
+      "source": "telemetry-stream",
+      "target": "lake-loader",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "consumes"
+    },
+    {
+      "id": "f9",
+      "source": "lake-loader",
+      "target": "data-lake",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes telemetry",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Lake loader | Data lake | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f10",
+      "source": "process-engineer",
+      "target": "engineering-dashboard",
+      "data": [
+        "recipes"
+      ],
+      "type": "request",
+      "data_direction": "both",
+      "label": "dashboards and recipes",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Process engineer | Engineering dashboard | dashboards and recipes | TLS | SSO with MFA | by role | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f11",
+      "source": "engineering-dashboard",
+      "target": "recipe-service",
+      "data": [
+        "recipes"
+      ],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "recipes",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Engineering dashboard | Recipe service | recipes | TLS | token | by role | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f12",
+      "source": "engineering-dashboard",
+      "target": "data-lake",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads telemetry"
+    },
+    {
+      "id": "f13",
+      "source": "machine-vendor",
+      "target": "remote-access-jump-host",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "remote desktop sessions",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Machine vendor | Remote access jump host | remote desktop sessions | TLS | password | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f14",
+      "source": "line-operator",
+      "target": "hmi-panel",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "shared login per line"
+    },
+    {
+      "id": "f15",
+      "source": "hmi-panel",
+      "target": "plc",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "operator commands"
+    },
+    {
+      "id": "f16",
+      "source": "contractor",
+      "target": "line-collector",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "commissioning via USB stick",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "copies it to the collectors on a USB stick"
+          }
+        }
+      }
+    },
+    {
+      "id": "f17",
+      "source": "remote-access-jump-host",
+      "target": "line-collector",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "support access"
+    },
+    {
+      "id": "f18",
+      "source": "site-vpn-device",
+      "target": "aws-site-to-site-vpn",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "site-to-site VPN",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "vpn",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "A site-to-site VPN connects the plant DMZ to the cloud VPC."
+          }
+        }
+      }
+    },
+    {
+      "id": "f19",
+      "source": "cloud-developers",
+      "target": "github-repository",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "pull request"
+    },
+    {
+      "id": "f20",
+      "source": "two-reviewers",
+      "target": "github-repository",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "approve"
+    },
+    {
+      "id": "f21",
+      "source": "github-repository",
+      "target": "github-actions-build",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "trigger build"
+    },
+    {
+      "id": "f22",
+      "source": "github-actions-build",
+      "target": "amazon-ecr",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "push scanned image"
+    },
+    {
+      "id": "f23",
+      "source": "github-actions-deploy",
+      "target": "amazon-ecr",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "pull image"
+    },
+    {
+      "id": "f24",
+      "source": "github-actions-deploy",
+      "target": "engineering-dashboard",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "deploy"
+    },
+    {
+      "id": "f25",
+      "source": "github-actions-deploy",
+      "target": "recipe-service",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "deploy"
+    },
+    {
+      "id": "f26",
+      "source": "github-actions-deploy",
+      "target": "telemetry-ingest-service",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "deploy"
+    }
+  ],
+  "relations": [
+    {
+      "type": "stores",
+      "source": "historian-database",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "stores",
+      "source": "historian-database",
+      "target": "recipes"
+    },
+    {
+      "type": "stores",
+      "source": "historian-database",
+      "target": "operator-shift-logs"
+    },
+    {
+      "type": "stores",
+      "source": "data-lake",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "stores",
+      "source": "recipe-store",
+      "target": "recipes"
+    },
+    {
+      "type": "stores",
+      "source": "telemetry-stream",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "processes",
+      "source": "line-collector",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "processes",
+      "source": "line-collector",
+      "target": "recipes"
+    },
+    {
+      "type": "processes",
+      "source": "plc",
+      "target": "recipes"
+    },
+    {
+      "type": "processes",
+      "source": "plant-gateway",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "processes",
+      "source": "telemetry-ingest-service",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "processes",
+      "source": "lake-loader",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "processes",
+      "source": "engineering-dashboard",
+      "target": "machine-telemetry"
+    },
+    {
+      "type": "processes",
+      "source": "recipe-service",
+      "target": "recipes"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "github-actions-deploy",
+      "target": "aws-deploy-role"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "plant-gateway",
+      "target": "gateway-client-certificate"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "plant-gateway",
+      "target": "vpn-pre-shared-key"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "plant-gateway",
+      "target": "historian-sql-login"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "line-collector",
+      "target": "historian-sql-login"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "site-vpn-device",
+      "target": "vpn-pre-shared-key"
+    },
+    {
+      "type": "manages",
+      "source": "github-actions-deploy",
+      "target": "engineering-dashboard"
+    },
+    {
+      "type": "manages",
+      "source": "github-actions-deploy",
+      "target": "recipe-service"
+    },
+    {
+      "type": "manages",
+      "source": "github-actions-deploy",
+      "target": "telemetry-ingest-service"
+    },
+    {
+      "type": "manages",
+      "source": "plant-it-technician",
+      "target": "historian-database"
+    },
+    {
+      "type": "manages",
+      "source": "plant-it-technician",
+      "target": "plant-gateway"
+    },
+    {
+      "type": "manages",
+      "source": "plant-it-technician",
+      "target": "remote-access-jump-host"
+    },
+    {
+      "type": "manages",
+      "source": "plant-it-technician",
+      "target": "backup-file-share"
+    },
+    {
+      "type": "manages",
+      "source": "plant-it-technician",
+      "target": "site-vpn-device"
+    },
+    {
+      "type": "manages",
+      "source": "cloud-engineers",
+      "target": "aws-cloudtrail"
+    },
+    {
+      "type": "manages",
+      "source": "cloud-engineers",
+      "target": "engineering-dashboard"
+    },
+    {
+      "type": "manages",
+      "source": "cloud-engineers",
+      "target": "recipe-service"
+    },
+    {
+      "type": "manages",
+      "source": "cloud-engineers",
+      "target": "telemetry-ingest-service"
+    },
+    {
+      "type": "manages",
+      "source": "cloud-engineers",
+      "target": "data-lake"
+    },
+    {
+      "type": "depends_on",
+      "source": "plant-gateway",
+      "target": "historian-database"
+    },
+    {
+      "type": "depends_on",
+      "source": "telemetry-ingest-service",
+      "target": "telemetry-stream"
+    },
+    {
+      "type": "depends_on",
+      "source": "lake-loader",
+      "target": "telemetry-stream"
+    },
+    {
+      "type": "depends_on",
+      "source": "engineering-dashboard",
+      "target": "data-lake"
+    },
+    {
+      "type": "depends_on",
+      "source": "line-collector",
+      "target": "historian-database"
+    },
+    {
+      "type": "depends_on",
+      "source": "line-collector",
+      "target": "plc"
+    },
+    {
+      "type": "depends_on",
+      "source": "recipe-service",
+      "target": "plant-gateway"
+    }
+  ],
+  "call_facts": {
+    "line-operator~hmi-panel": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "one shared login per line"
+        }
+      }
+    },
+    "site-vpn-device~aws-site-to-site-vpn": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "The VPN uses a pre-shared key."
+        }
+      }
+    },
+    "github-actions-deploy~engineering-dashboard": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "deployed with AWS OIDC roles"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "Each deploy role may only update its own ECS service."
+        }
+      }
+    },
+    "github-actions-deploy~recipe-service": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "deployed with AWS OIDC roles"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "Each deploy role may only update its own ECS service."
+        }
+      }
+    },
+    "github-actions-deploy~telemetry-ingest-service": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "deployed with AWS OIDC roles"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "Each deploy role may only update its own ECS service."
+        }
+      }
+    },
+    "line-collector~plc": {
+      "authentication": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Line collector | PLC | reads and recipe parameters | not encrypted | not at all | anything | |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Line collector | PLC | reads and recipe parameters | not encrypted | not at all | anything | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "line-collector~historian-database": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Line collector | Historian database | telemetry | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Line collector | Historian database | telemetry | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Line collector | Historian database | telemetry | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "plant-gateway~historian-database": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Plant gateway | Historian database | telemetry | not encrypted | password | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Plant gateway | Historian database | telemetry | not encrypted | password | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "plant-gateway~telemetry-ingest-service": {
+      "authentication": {
+        "value": "mutual_tls",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Plant gateway | Telemetry ingest service | telemetry | mutual TLS | mutual TLS | fine grained | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Plant gateway | Telemetry ingest service | telemetry | mutual TLS | mutual TLS | fine grained | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Plant gateway | Telemetry ingest service | telemetry | mutual TLS | mutual TLS | fine grained | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "plant-gateway~line-collector": {
+      "authentication": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Plant gateway | Line collector | recipe updates | not encrypted | not at all | anything | |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Plant gateway | Line collector | recipe updates | not encrypted | not at all | anything | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "telemetry-ingest-service~telemetry-stream": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Telemetry ingest service | Telemetry stream | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Telemetry ingest service | Telemetry stream | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Telemetry ingest service | Telemetry stream | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "lake-loader~data-lake": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Lake loader | Data lake | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Lake loader | Data lake | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Lake loader | Data lake | telemetry | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "process-engineer~engineering-dashboard": {
+      "authentication": {
+        "value": "sso_mfa",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Process engineer | Engineering dashboard | dashboards and recipes | TLS | SSO with MFA | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "coarse",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Process engineer | Engineering dashboard | dashboards and recipes | TLS | SSO with MFA | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Process engineer | Engineering dashboard | dashboards and recipes | TLS | SSO with MFA | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "engineering-dashboard~recipe-service": {
+      "authentication": {
+        "value": "token",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Engineering dashboard | Recipe service | recipes | TLS | token | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "coarse",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Engineering dashboard | Recipe service | recipes | TLS | token | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Engineering dashboard | Recipe service | recipes | TLS | token | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "machine-vendor~remote-access-jump-host": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Machine vendor | Remote access jump host | remote desktop sessions | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Machine vendor | Remote access jump host | remote desktop sessions | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Machine vendor | Remote access jump host | remote desktop sessions | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    }
+  },
+  "sources": [
+    {
+      "files": [
+        "architecture.md"
+      ],
+      "unused": [
+        "A leak would expose production volumes and recipes, which are trade secrets.",
+        "We expect attacks from outsiders through the cloud or the VPN, from contractors, and from people on the plant floor.",
+        "The plant has an OT network, an office network and a plant DMZ, separated by the plant firewall.",
+        "The historian database, the plant gateway and the remote access jump host are in the plant DMZ.",
+        "Container images for the cloud services are scanned and not signed.",
+        "The line collector software is not signed and is not scanned.",
+        "All line collectors share one SQL login, which is a member of the sysadmin role.",
+        "Historian backups go to a DMZ file share.",
+        "Plant logs stay on each machine."
+      ],
+      "unplaced": []
+    }
+  ],
+  "changes": [
+    {
+      "trigger": "design",
+      "reason": "accepted a draft by thinker",
+      "by": "example build",
+      "at": "2026-12-25"
+    }
+  ]
+}

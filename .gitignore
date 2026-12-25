@@ -14,3 +14,9 @@ wiki/
 # AI run logs and drafts stay local
 reviews/**/runs/
 reviews/**/draft.json
+# the same generated files beside the example reviews
+examples/**/report.html
+examples/**/results.json
+examples/**/runs/
+examples/**/draft.json
+examples/**/layout.json

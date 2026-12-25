@@ -67,10 +67,13 @@ class Graph:
                              if classes["classes"].get(e["class"], {}).get("pass_through")}
         self.entries = self._entries()
         self.calls = self._calls()
+        self.tenant_stated = {e["id"] for e in review["elements"] if "tenant_isolation" in e.get("facts", {})}
         self._reached = None
 
     def vouched_view(self):
-        return Graph(vouched(self.review), self.classes, proven=True)
+        view = Graph(vouched(self.review), self.classes, proven=True)
+        view.tenant_stated = self.tenant_stated      # what is asked does not depend on who vouched for the answer
+        return view
 
     # ---------- structure ----------
     def chain(self, boundary_id):

@@ -18,11 +18,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .doctables import rows_read, without_read_tables
 from .graph import Graph, value_of
 from .model import ReviewError, check_references, check_schema
 from .process import PLACEHOLDER_PURPOSE, today
 
-PROMPT_VERSION = "2"
+PROMPT_VERSION = "3"
 TASKS = ("decompose", "threats", "mitigations", "challenge")
 TIMEOUT = 900
 TEXT_LIMIT, IMAGE_LIMIT, ITEM_LIMIT = 400_000, 5 * 1024 * 1024, 60
@@ -197,6 +198,13 @@ def _context(review, result, cat):
     }
 
 
+def _known_types(cat):
+    """The component types of the knowledge base, and the ones only the catalog's properties ask for."""
+    asked = {t for definitions in cat["properties"].values() for d in definitions.values()
+             for t in d.get("when", {}).get("component_types", [])}
+    return sorted(set(_component_types()) | asked)
+
+
 def _safe(name):
     """A file name as it may appear in a prompt."""
     return re.sub(r'[<>"\x00-\x1f]', "_", name)[:120]
@@ -222,12 +230,18 @@ JSON: {{"business_purpose":"one or two sentences on what the system is for, only
 "elements":[{{"id","class","name","boundary","component_types":[],"service","facts":{{}}}}],
 "data_assets":[{{"id","name","facts":{{}}}}],
 "flows":[{{"id","source","target","type","label","data":[],"data_direction"}}],
+"calls":[{{"source","target","facts":{{}}}}],
 "relations":[{{"type","source","target"}}]}}
 ids: lower case letters, digits, - and _. boundary types: {cat['classes']['boundary_types']}. element classes: {list(cat['classes']['classes'])}.
-component_types: {_component_types()}. service looks like "aws:rds". flow type: request or telemetry; the source starts the call.
+component_types: {_known_types(cat)}. service looks like "aws:rds". flow type: request, or telemetry
+only for a part sending its own logs or metrics to monitoring; the source starts the call.
 data_direction: source_to_target, target_to_source or both. relation types: stores, processes, authenticates_as, has_permission,
 manages, hosted_on, depends_on, part_of, protected_by, logs_to. A relation joins two elements; only stores and processes point
 at a data asset. Never point a relation at a boundary: the element's "boundary" already says where it is.
+"calls" says how a receiver checks its caller and what the caller may do (authentication, authorisation, credential_lifetime):
+one entry for each caller and the part that finally receives it, not the load balancer in between. Encryption goes on flows.
+A queue, topic or event bus has class integration, not data_store. A long-lived key or password that a pipeline or service
+uses is an element of class identity with its credential_type, and its user has an authenticates_as relation to it.
 A build and deployment pipeline is part of the system: its tools are elements of class compute with component_types ["ci_cd"],
 with a manages relation to each part they deploy. Whoever administers a part has a manages relation to it too.
 A fact is {{"value":..., "evidence":{{"quote":"the exact words from a document"}}}}; for something seen in an image use
@@ -412,6 +426,41 @@ def last_number(review):
     return max((int(i[2:]) for i in ids if re.match(r"^p-[0-9]+$", i)), default=0)
 
 
+# some rules look only at these, and a model that draws the part often leaves the type out
+NAMED_TYPES = {"vpn": r"\bvpn\b", "firewall": r"(?<!application )\bfirewall\b",
+               "private_endpoint": r"\b(private|vpc) (endpoint|link)s?\b"}
+MESSAGING = ("aws:sqs", "aws:sns", "aws:events", "aws:eventbridge", "aws:kinesis", "aws:mq", "aws:msk",
+             "azure:service bus", "azure:event hubs", "azure:event grid")
+
+
+def _is_messaging(item):
+    types = item.get("component_types")
+    return (str(item.get("service", "")).lower() in MESSAGING or isinstance(types, list) and "messaging" in types
+            or bool(re.search(r"(?i)\b(queue|topic|event bus|message bus|broker)\b", str(item.get("name", "")))))
+
+
+def _place_calls(review, calls, cat):
+    """Put drafted call facts on the calls of the drawing. Returns what names no call."""
+    graph = Graph(review, cat["classes"])
+    missed, placed = [], {}
+    for drafted in calls:
+        source, target = drafted["source"], drafted["target"]
+        keys = [f"{source}~{target}"] if f"{source}~{target}" in graph.calls else \
+            [k for k, c in graph.calls.items() if c["origin"] == source and target in c["via"]
+             or c["target"] == target and source in c["via"]]     # said of the load balancer in between
+        if not keys:
+            missed.append(f"{source} to {target}: no such call in the drawing, so {', '.join(drafted['facts'])} is not recorded")
+        for key in keys:
+            for name, fact in drafted["facts"].items():
+                # a table outranks what a model read, and words about this very call outrank words about a part of it
+                rank = ("from a table" in str(fact.get("evidence", {}).get("note", "")), key == f"{source}~{target}")
+                if (key, name) not in placed or rank > placed[key, name][0]:
+                    placed[key, name] = rank, fact
+    for (key, name), (_, fact) in placed.items():
+        review.setdefault("call_facts", {}).setdefault(key, {}).setdefault(name, fact)     # what a person recorded stays
+    return missed
+
+
 def proposals_from(task, data, review, result, cat, model):
     """(new proposals, why others were dropped)."""
     graph = Graph(review, cat["classes"])
@@ -483,10 +532,11 @@ def draft_from(data, cat, texts, images):
 
     Every fact comes out as ai_extracted, which nothing trusts, and a quoted one must really be in a document.
     """
-    dropped = []
+    dropped, notes = [], []
     flat = lambda value: " ".join(value.split()).lower()
-    material = [flat(body) for _, body in texts]
+    material = [flat(without_read_tables(body)) for _, body in texts]     # tables are read by code, not quoted by a model
     used = set()
+    cells = [flat(row).strip("| ") for _, body in texts for row in rows_read(body)]
 
     def identify(item, what):
         value = item.get("id")
@@ -513,12 +563,15 @@ def draft_from(data, cat, texts, images):
                 continue
             evidence = fact.get("evidence") if isinstance(fact.get("evidence"), dict) else {}
             quote, note = _text(evidence.get("quote")), _text(evidence.get("note"))
+            if quote and not any(flat(quote) in body for body in material) \
+                    and any(flat(quote).strip("| ") in row for row in cells):
+                continue    # said by a table, which code reads itself: nothing is lost and nothing is wrong
             if quote and any(flat(quote) in body for body in material):
                 proof = {"quote": quote}
             elif images and note and not quote:     # words claimed to be quoted have to be in a document
                 proof = {"note": f"read from a picture: {note}"}
             else:
-                dropped.append(f"{owner}.{name}: the quoted words are not in any document")
+                dropped.append(f"{owner}.{name}: the quoted words are not in any sentence of a document")
                 continue
             out[name] = {"value": value, "status": "inferred", "source": "ai_extracted", "evidence": proof}
         return {"facts": out} if out else {}
@@ -540,11 +593,17 @@ def draft_from(data, cat, texts, images):
         if b.get("parent") and (b["parent"] not in zones or node in walked):
             dropped.append(f"boundary {b['id']}: parent {b.pop('parent')!r} dropped")
     for item in _items(data, "elements"):
+        if item.get("class") == "data_store" and _is_messaging(item):   # models often call a queue a database
+            item = {**item, "class": "integration"}
+            notes.append(f"{item.get('name') or item.get('id')}: taken as a queue (integration), not a data store")
         if item.get("class") not in cat["classes"]["classes"] or item.get("boundary") not in zones:
             dropped.append(f"element {item.get('id')!r}: unknown class or boundary")
         elif identify(item, "element"):
             types = [t for t in item.get("component_types") or [] if isinstance(t, str) and re.match(r"^[a-z0-9_]+$", t)]
             service = item.get("service")
+            if item["class"] == "network":
+                called = f"{item.get('name', '')} {service or ''}"
+                types += [t for t, said in NAMED_TYPES.items() if t not in types and re.search(said, called, re.I)]
             elements.append({"id": item["id"], "class": item["class"], "name": _text(item.get("name"), 120) or item["id"],
                              "boundary": item["boundary"], **({"component_types": types} if types else {}),
                              **({"service": service} if isinstance(service, str) and re.match(r"^[a-z0-9]+:[A-Za-z0-9 ._-]+$", service) else {}),
@@ -554,14 +613,17 @@ def draft_from(data, cat, texts, images):
         if identify(item, "data asset"):
             assets.append({"id": item["id"], "name": _text(item.get("name"), 120) or item["id"], **facts(item, "data_asset", item["id"])})
     held = {a["id"] for a in assets}
+    monitors = {e["id"] for e in elements if e["class"] == "security_service"}
     for item in _items(data, "flows"):
         if item.get("source") not in nodes or item.get("target") not in nodes:
             dropped.append(f"flow {item.get('id')!r}: unknown end")
         elif identify(item, "flow"):
             flow = {"id": item["id"], "source": item["source"], "target": item["target"],
                     "data": [d for d in item.get("data") or [] if isinstance(d, str) and d in held], **facts(item, "flow", item["id"])}
+            # "telemetry" sends no one's credentials and is not checked as a call, so it holds only towards monitoring:
+            # a model also writes it on business data that happens to be called telemetry
             if item.get("type") in ("request", "telemetry"):
-                flow["type"] = item["type"]
+                flow["type"] = item["type"] if item["target"] in monitors else "request"
             if item.get("data_direction") in ("source_to_target", "target_to_source", "both"):
                 flow["data_direction"] = item["data_direction"]
             if _text(item.get("label"), 120):
@@ -575,11 +637,20 @@ def draft_from(data, cat, texts, images):
             relations.append({k: item[k] for k in ("type", "source", "target")})
         else:
             dropped.append(f"relation {item.get('type')!r} {item.get('source')!r} to {item.get('target')!r}: unknown type or end")
+    calls = []
+    for item in _items(data, "calls") if "calls" in data else []:
+        source, target = item.get("source"), item.get("target")
+        if source not in nodes or target not in nodes:
+            dropped.append(f"call {source!r} to {target!r}: unknown end")
+            continue
+        held = facts(item, "call", f"{source}~{target}")
+        if held:
+            calls.append({"source": source, "target": target, **held})
     if not elements:
         raise ReviewError(["nothing usable came out: " + ("; ".join(dropped[:5]) or "no elements")])
     purpose = _text(data.get("business_purpose"))
     return {"boundaries": boundaries, "elements": elements, "data_assets": assets, "flows": flows, "relations": relations,
-            **({"business_purpose": purpose} if purpose else {})}, dropped
+            "calls": calls, **({"notes": notes} if notes else {}), **({"business_purpose": purpose} if purpose else {})}, dropped
 
 
 def _claims(item):
@@ -634,6 +705,8 @@ def merge_draft(review, draft, cat, replace=False):
     sections = ("boundaries", "elements", "data_assets", "flows")
     purpose = draft.get("business_purpose") if isinstance(draft, dict) else None
     try:
+        calls = [_claims(c) for c in draft.get("calls", [])]
+        calls = [c for c in calls if isinstance(c.get("source"), str) and isinstance(c.get("target"), str) and c.get("facts")]
         draft = {**{s: [_claims(x) for x in draft[s]] for s in sections},
                  "relations": [{k: r[k] for k in ("type", "source", "target")} for r in draft["relations"]]}
         if not all(isinstance(x.get("id"), str) for s in sections for x in draft[s]):
@@ -673,5 +746,7 @@ def merge_draft(review, draft, cat, replace=False):
         out["objectives"]["business_purpose"] = purpose.strip()
         kept.append("business purpose taken from the draft; gate 1 is where somebody confirms it")
     check_schema(out)
+    check_references(out, cat, Graph(out, cat["classes"]))
+    kept += _place_calls(out, calls, cat)
     check_references(out, cat, Graph(out, cat["classes"]))
     return out, kept

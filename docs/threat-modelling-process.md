@@ -177,7 +177,7 @@ A review is good enough when all of these hold (on the light path, for threats o
 | Step | Status | Exists | Missing |
 |---|---|---|---|
 | 1 Objectives | Built | Objective and classification answers, signed at gate 1 | Attackers are three broad kinds; no impact scale of your own |
-| 2 Decompose | Built | A model drafts from diagrams and text; a person accepts; gate 2 | No parser for Terraform, Bicep or Kubernetes files (a model can read them as text) |
+| 2 Decompose | Built | A model drafts from a document and its diagrams; tables are read by code; unused security sentences are listed; gate 2 | No parser for Terraform, Bicep or Kubernetes files (a model can read them as text) |
 | 3 Find threats | Partly | 54 rules, "not assessed" list, proposed threats from a person or a model, gate 3 | Rules for Azure, M365 and on-premises |
 | 4 Rank | Built | Confirmed and could-be risk, attack paths | Proposed threats are not part of attack paths |
 | 5 Interview | Built | Three rounds; who and when on each answer | |

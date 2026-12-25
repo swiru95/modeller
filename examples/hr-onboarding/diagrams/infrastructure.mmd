@@ -1,0 +1,35 @@
+flowchart LR
+    Internet(("Internet"))
+    NewHire(["New hire"])
+    subgraph M365["Microsoft 365 tenant"]
+        Entra["Entra ID<br/>Conditional Access"]
+        subgraph SPO["SharePoint Online"]
+            subgraph Site["HR onboarding site"]
+                List[("Onboarding list")]
+                Library[("Onboarding document library<br/>anyone links allowed")]
+            end
+        end
+        subgraph Teams["Microsoft Teams"]
+            Channel["HR Teams channel"]
+        end
+        subgraph PP["Power Platform default environment"]
+            Flow["Onboarding flow<br/>Power Automate"]
+        end
+        Purview["Microsoft Purview audit"]
+    end
+    subgraph Sub["Azure subscription"]
+        Trigger["Hire trigger<br/>Logic App, HTTP trigger"]
+        subgraph AppSvc["Azure App Service plan"]
+            Prov["Provisioning API<br/>App Service"]
+        end
+    end
+    HRSys["HR system (SaaS)"]
+    HRSys -->|"HTTPS, signed URL"| Internet --> Trigger
+    Trigger --> List
+    Flow --> Library
+    Flow --> Channel
+    Flow -->|"HTTPS, API key"| Prov
+    Prov -->|"Microsoft Graph"| Entra
+    Prov -->|"HTTPS, API key"| HRSys
+    NewHire -->|"sharing link"| Library
+    Site -.->|"audit"| Purview

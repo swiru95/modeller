@@ -1,0 +1,29 @@
+flowchart LR
+    Partner(["«actor»<br/>Partner system"])
+    Staff(["«actor»<br/>Claims staff"])
+    Claims["«external system»<br/>Claims system"]
+    subgraph App["Partner file intake"]
+        Intake["«component»<br/>Intake API"]
+        Scanner["«component»<br/>File scanner"]
+        Processor["«component»<br/>File processor"]
+        Portal["«component»<br/>Review portal"]
+        ScanQ[["«queue»<br/>Scan queue"]]
+        ProcQ[["«queue»<br/>Processing queue"]]
+        Upload[("«object store»<br/>Upload store")]
+        Clean[("«object store»<br/>Clean store")]
+        DB[("«database»<br/>Intake database")]
+    end
+    Partner -->|"uploads files, reads status"| Intake
+    Staff --> Portal
+    Intake -->|"writes files"| Upload
+    Intake -->|"publishes scan requests"| ScanQ
+    Intake -->|"reads status"| DB
+    Scanner -->|"consumes scan requests"| ScanQ
+    Scanner -->|"reads files"| Upload
+    Scanner -->|"writes clean files"| Clean
+    Scanner -->|"records verdicts"| DB
+    Scanner -->|"publishes processing requests"| ProcQ
+    Processor -->|"consumes processing requests"| ProcQ
+    Processor -->|"reads files"| Clean
+    Processor -->|"sends claim records"| Claims
+    Portal -->|"reads verdicts"| DB

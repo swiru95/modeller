@@ -6,7 +6,7 @@ import os
 import pathlib
 import sys
 
-from . import ai
+from . import ai, doctables
 from .engine import fact_of, key_of, objects, outside, properties
 from .graph import Graph, trusted, value_of
 from .kb import KB
@@ -528,11 +528,19 @@ def _file_reply(directory, task, reply, model, documents, material, cat, kb):
            "documents": [pathlib.Path(d).name for d in documents]}
     if task == "decompose":
         draft, dropped = ai.draft_from(data, cat, *material)
+        unplaced = doctables.apply(draft, material[0], cat)     # what the author put in tables needs no model to read
+        quotes = [fact["evidence"].get("quote") for section in ("boundaries", "elements", "flows", "data_assets", "calls")
+                  for item in draft[section] for fact in item.get("facts", {}).values()]
+        unused = doctables.unused(material[0], quotes)
         (pathlib.Path(directory) / "draft.json").write_text(json.dumps(
-            {**log, "draft": draft, "dropped": dropped}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            {**log, "draft": draft, "dropped": dropped, "unplaced": unplaced, "unused": unused},
+            indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         _run_log(directory, task, {**log, "accepted": len(draft["elements"]), "dropped": dropped})
-        print(f"draft.json: {len(draft['elements'])} elements, {len(draft['flows'])} flows, {len(dropped)} things dropped. "
+        print(f"draft.json: {len(draft['elements'])} elements, {len(draft['flows'])} flows, {len(dropped)} things dropped, "
+              f"{len(unplaced)} table cells or rows not placed, {len(unused)} security sentences not used. "
               "Read it, then run accept-draft.")
+        for line in unplaced:
+            print(f"not placed: {line}")
         return
     new, dropped = ai.proposals_from(task, data, review, result, cat, model)
     if new:
@@ -597,6 +605,10 @@ def _accept_draft(args, review, cat, kb):
     if not isinstance(draft, dict) or not isinstance(draft.get("draft"), dict):
         raise ReviewError(["draft.json is not a draft; run the decompose step again"])
     merged, kept = ai.merge_draft(review, draft["draft"], cat, args.replace)
+    # what the documents said and the model does not hold stays visible under what was not assessed
+    lines = lambda key: [x for x in draft.get(key) or [] if isinstance(x, str)][:80]
+    merged["sources"] = [{"files": [x for x in draft.get("documents") or [] if isinstance(x, str)],
+                          "unused": lines("unused"), "unplaced": lines("unplaced") + [x for x in kept if "no such call" in x]}]
     merged.setdefault("changes", []).append({"trigger": "design", "reason": f"accepted a draft by {draft.get('model')}",
                                              "by": args.by, "at": today()})
     _, result = write(args.directory, merged, cat, kb)

@@ -1,0 +1,1802 @@
+{
+  "schema_version": "0.1.0",
+  "review": {
+    "id": "partner-file-intake",
+    "name": "Partner file intake",
+    "private": false
+  },
+  "objectives": {
+    "business_purpose": "Partner file intake receives claim files (claim forms, invoices and photos of damage) from about forty partner firms (insurance brokers and repair shops), scans them, parses them and sends the processed claim records to the claims system."
+  },
+  "boundaries": [
+    {
+      "id": "b-internet",
+      "type": "internet",
+      "name": "Internet"
+    },
+    {
+      "id": "b-partner",
+      "type": "partner",
+      "name": "Partner firms"
+    },
+    {
+      "id": "b-company",
+      "type": "corporate",
+      "name": "Company"
+    },
+    {
+      "id": "b-app",
+      "type": "tenant",
+      "name": "Partner file intake"
+    },
+    {
+      "id": "b-subscription",
+      "type": "account",
+      "name": "Azure subscription",
+      "parent": "b-app",
+      "facts": {
+        "admin_mfa": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Three platform engineers administer the subscription through Privileged Identity Management with MFA."
+          }
+        },
+        "audit_trail": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Azure activity logs go to a Log Analytics workspace."
+          }
+        }
+      }
+    },
+    {
+      "id": "b-vnet",
+      "type": "vpc",
+      "name": "Intake virtual network",
+      "parent": "b-subscription"
+    },
+    {
+      "id": "b-cluster-subnet",
+      "type": "subnet",
+      "name": "Cluster subnet",
+      "parent": "b-vnet"
+    },
+    {
+      "id": "b-aks",
+      "type": "cluster",
+      "name": "AKS cluster",
+      "parent": "b-cluster-subnet",
+      "facts": {
+        "api_endpoint": {
+          "value": "public",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The AKS API server is reachable from the internet."
+          }
+        }
+      }
+    },
+    {
+      "id": "b-ns-intake",
+      "type": "namespace",
+      "name": "Namespace intake",
+      "parent": "b-aks",
+      "facts": {
+        "network_policy": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Network policies are not used in the intake namespace."
+          }
+        }
+      }
+    },
+    {
+      "id": "b-endpoint-subnet",
+      "type": "subnet",
+      "name": "Endpoint subnet",
+      "parent": "b-vnet"
+    },
+    {
+      "id": "b-datacentre",
+      "type": "site",
+      "name": "Company data centre"
+    }
+  ],
+  "elements": [
+    {
+      "id": "partner-system",
+      "class": "external_system",
+      "name": "Partner system",
+      "boundary": "b-partner",
+      "facts": {
+        "assurance": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "We have no security assurance about the partner systems."
+          }
+        }
+      }
+    },
+    {
+      "id": "partner-api-key",
+      "class": "identity",
+      "name": "Partner API key",
+      "boundary": "b-app",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Partner API keys | Partner systems | long-lived | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "claims-staff",
+      "class": "actor",
+      "name": "Claims staff",
+      "boundary": "b-company",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Claims staff use the review portal and sign in with Entra ID and MFA."
+          }
+        }
+      }
+    },
+    {
+      "id": "platform-engineers",
+      "class": "actor",
+      "name": "Platform engineers",
+      "boundary": "b-company",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Three platform engineers administer the subscription through Privileged Identity Management with MFA."
+          }
+        }
+      }
+    },
+    {
+      "id": "developers",
+      "class": "actor",
+      "name": "Developers",
+      "boundary": "b-company"
+    },
+    {
+      "id": "reviewers",
+      "class": "actor",
+      "name": "Two reviewers",
+      "boundary": "b-company",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Two reviewers approve each pull request."
+          }
+        }
+      }
+    },
+    {
+      "id": "pipeline-administrators",
+      "class": "actor",
+      "name": "Pipeline administrators",
+      "boundary": "b-company"
+    },
+    {
+      "id": "azure-repos",
+      "class": "compute",
+      "name": "Azure Repos",
+      "boundary": "b-company",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "azure-pipelines-build",
+      "class": "compute",
+      "name": "Azure Pipelines build and unit tests",
+      "boundary": "b-company",
+      "component_types": [
+        "ci_cd"
+      ],
+      "facts": {
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Azure Pipelines builds the images, runs the unit tests and scans the images, and pushes them to Azure Container Registry."
+          }
+        }
+      }
+    },
+    {
+      "id": "azure-pipelines-deploy",
+      "class": "compute",
+      "name": "Azure Pipelines deploy stage",
+      "boundary": "b-company",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "azure-container-registry",
+      "class": "compute",
+      "name": "Azure Container Registry",
+      "boundary": "b-company",
+      "component_types": [
+        "container_registry"
+      ]
+    },
+    {
+      "id": "deployment-service-principal-secret",
+      "class": "identity",
+      "name": "Deployment service principal secret",
+      "boundary": "b-company",
+      "facts": {
+        "privilege": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Deployment service principal secret | Azure Pipelines deploy stage | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Deployment service principal secret | Azure Pipelines deploy stage | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "claims-system",
+      "class": "external_system",
+      "name": "Claims system",
+      "boundary": "b-datacentre"
+    },
+    {
+      "id": "azure-front-door",
+      "class": "network",
+      "name": "Azure Front Door with WAF",
+      "boundary": "b-subscription",
+      "component_types": [
+        "cdn_edge",
+        "firewall_waf"
+      ],
+      "facts": {
+        "waf_mode": {
+          "value": "block",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The WAF runs in prevention mode."
+          }
+        },
+        "reachable_from": {
+          "value": "internet",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Azure Front Door with its WAF is the only entry from the internet."
+          }
+        }
+      }
+    },
+    {
+      "id": "aks-api-server",
+      "class": "network",
+      "name": "AKS API server public endpoint",
+      "boundary": "b-aks",
+      "component_types": [
+        "network"
+      ],
+      "facts": {
+        "reachable_from": {
+          "value": "internet",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The AKS API server is reachable from the internet."
+          }
+        }
+      }
+    },
+    {
+      "id": "intake-api",
+      "class": "compute",
+      "name": "Intake API",
+      "boundary": "b-ns-intake",
+      "component_types": [
+        "web_app_hosting"
+      ],
+      "facts": {
+        "input_validation": {
+          "value": "partial",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | partial | yes | | no | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "security_events",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | partial | yes | | no | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "rate_limiting": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | partial | yes | | no | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "tenant_isolation": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | partial | yes | | no | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "secrets_manager",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | partial | yes | | no | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "least_privilege_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | partial | yes | | no | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | partial | yes | | no | secrets manager | least privilege role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "file-scanner",
+      "class": "compute",
+      "name": "File scanner",
+      "boundary": "b-ns-intake",
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | yes | | idempotent | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "idempotent",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | yes | | idempotent | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "secrets_manager",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | yes | | idempotent | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "least_privilege_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | yes | | idempotent | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | yes | | idempotent | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | yes | | idempotent | | secrets manager | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "file-processor",
+      "class": "compute",
+      "name": "File processor",
+      "boundary": "b-ns-intake",
+      "facts": {
+        "input_validation": {
+          "value": "partial",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File processor | partial | | no | | environment variables | | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File processor | partial | | no | | environment variables | | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "in_code_or_env",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File processor | partial | | no | | environment variables | | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File processor | partial | | no | | environment variables | | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File processor | partial | | no | | environment variables | | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "review-portal",
+      "class": "compute",
+      "name": "Review portal",
+      "boundary": "b-ns-intake",
+      "component_types": [
+        "web_app_hosting"
+      ],
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Review portal | yes | | | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "no_secrets",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Review portal | yes | | | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "least_privilege_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Review portal | yes | | | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Review portal | yes | | | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Review portal | yes | | | | no secrets | least privilege role | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "intake-database-password",
+      "class": "identity",
+      "name": "Intake database password",
+      "boundary": "b-ns-intake"
+    },
+    {
+      "id": "service-bus-connection-string",
+      "class": "identity",
+      "name": "Service Bus connection string (manage right on the namespace)",
+      "boundary": "b-ns-intake",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The file processor reads the processing queue with a Service Bus connection string with the manage right on the namespace."
+          }
+        },
+        "privilege": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The file processor reads the processing queue with a Service Bus connection string with the manage right on the namespace."
+          }
+        }
+      }
+    },
+    {
+      "id": "upload-store",
+      "class": "data_store",
+      "name": "Upload store",
+      "boundary": "b-subscription",
+      "component_types": [
+        "object_storage"
+      ],
+      "facts": {
+        "deletion_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Upload store | provider key | no | callers only | no | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Upload store | provider key | no | callers only | no | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Upload store | provider key | no | callers only | no | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "callers_only",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Upload store | provider key | no | callers only | no | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Upload store | provider key | no | callers only | no | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Upload store | provider key | no | callers only | no | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "change_tracking": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Upload store | provider key | no | callers only | no | no | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "clean-store",
+      "class": "data_store",
+      "name": "Clean store",
+      "boundary": "b-subscription",
+      "component_types": [
+        "object_storage"
+      ],
+      "facts": {
+        "deletion_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Clean store | provider key | no | callers only | enabled | no | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Clean store | provider key | no | callers only | enabled | no | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Clean store | provider key | no | callers only | enabled | no | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "callers_only",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Clean store | provider key | no | callers only | enabled | no | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Clean store | provider key | no | callers only | enabled | no | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Clean store | provider key | no | callers only | enabled | no | no | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "intake-database",
+      "class": "data_store",
+      "name": "Intake database",
+      "boundary": "b-subscription",
+      "component_types": [
+        "relational_db"
+      ],
+      "service": "azure:sql",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake database | provider key | no | the network | enabled | | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake database | provider key | no | the network | enabled | | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "network",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake database | provider key | no | the network | enabled | | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake database | provider key | no | the network | enabled | | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "scan-queue",
+      "class": "integration",
+      "name": "Scan queue",
+      "boundary": "b-subscription",
+      "component_types": [
+        "messaging"
+      ],
+      "service": "azure:service-bus",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Scan queue | provider key | least privilege | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_policy": {
+          "value": "least_privilege",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Scan queue | provider key | least privilege | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "dead_letter_queue": {
+          "value": "configured",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Scan queue | provider key | least privilege | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "quota": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Scan queue | provider key | least privilege | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "processing-queue",
+      "class": "integration",
+      "name": "Processing queue",
+      "boundary": "b-subscription",
+      "component_types": [
+        "messaging"
+      ],
+      "service": "azure:service-bus",
+      "facts": {
+        "access_policy": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Processing queue | provider key | broad | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Processing queue | provider key | broad | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "dead_letter_queue": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Processing queue | provider key | broad | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "quota": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Processing queue | provider key | broad | no | no |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "key-vault",
+      "class": "security_service",
+      "name": "Key Vault",
+      "boundary": "b-subscription",
+      "component_types": [
+        "secrets_keys"
+      ],
+      "service": "azure:key-vault",
+      "facts": {
+        "key_access": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The platform team can read every secret in Key Vault."
+          }
+        }
+      }
+    },
+    {
+      "id": "private-endpoints",
+      "class": "network",
+      "name": "Private endpoints",
+      "boundary": "b-endpoint-subnet",
+      "component_types": [
+        "network",
+        "private_endpoint"
+      ],
+      "facts": {
+        "reachable_from": {
+          "value": "internal",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Blob Storage, Service Bus and Key Vault are reached through private endpoints in the endpoint subnet."
+          }
+        }
+      }
+    },
+    {
+      "id": "entra-id",
+      "class": "identity",
+      "name": "Microsoft Entra ID",
+      "boundary": "b-subscription",
+      "component_types": [
+        "identity"
+      ]
+    },
+    {
+      "id": "log-analytics-sentinel",
+      "class": "security_service",
+      "name": "Log Analytics workspace and Microsoft Sentinel",
+      "boundary": "b-subscription",
+      "component_types": [
+        "logging_monitoring"
+      ],
+      "service": "azure:monitor"
+    }
+  ],
+  "data_assets": [
+    {
+      "id": "claim-files",
+      "name": "Claim files",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Claim files are confidential personal data."
+          }
+        },
+        "categories": {
+          "value": [
+            "personal"
+          ],
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "A leak would expose names, addresses and bank account numbers of policy holders."
+          }
+        }
+      }
+    },
+    {
+      "id": "processed-claim-records",
+      "name": "Processed claim records",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Processed claim records are confidential and are stored in the clean store."
+          }
+        },
+        "availability_need": {
+          "value": "high",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The business need is high."
+          }
+        }
+      }
+    },
+    {
+      "id": "scan-verdicts",
+      "name": "Scan verdicts",
+      "facts": {
+        "classification": {
+          "value": "internal",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Scan verdicts are internal and are kept in the intake database."
+          }
+        }
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "f01",
+      "source": "partner-system",
+      "target": "azure-front-door",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "uploads files, reads status",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Partner system | Intake API | claim files and status requests | TLS | API key | by role | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f02",
+      "source": "azure-front-door",
+      "target": "intake-api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "forwards partner file uploads and status requests",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Partner system | Intake API | claim files and status requests | TLS | API key | by role | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f03",
+      "source": "claims-staff",
+      "target": "review-portal",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "views verdicts and rejected files",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Claims staff | Review portal | verdicts and rejected files | TLS | SSO with MFA | by role | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f04",
+      "source": "azure-front-door",
+      "target": "review-portal",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "forwards staff requests to the review portal",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: infrastructure.png shows Internet HTTPS through Azure Front Door with WAF to the Review portal"
+          }
+        }
+      }
+    },
+    {
+      "id": "f05",
+      "source": "intake-api",
+      "target": "upload-store",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes files",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | Upload store | claim files | TLS | cloud IAM | | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f06",
+      "source": "intake-api",
+      "target": "scan-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "publishes scan requests",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Intake API | Scan queue | scan requests | TLS | cloud IAM | fine grained | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f07",
+      "source": "file-scanner",
+      "target": "scan-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads scan requests",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: infrastructure.png shows the namespace intake reaching the Service Bus namespace through private endpoints"
+          }
+        }
+      }
+    },
+    {
+      "id": "f08",
+      "source": "file-scanner",
+      "target": "upload-store",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads files",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | Upload store | claim files | TLS | cloud IAM | | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f09",
+      "source": "file-scanner",
+      "target": "clean-store",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes clean files",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | Clean store | clean claim files | TLS | cloud IAM | | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f10",
+      "source": "file-scanner",
+      "target": "intake-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "records verdicts",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File scanner | Intake database | verdicts | TLS | password | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f11",
+      "source": "file-scanner",
+      "target": "processing-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "publishes processing requests"
+    },
+    {
+      "id": "f12",
+      "source": "file-processor",
+      "target": "processing-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads processing requests",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File processor | Processing queue | processing requests | TLS | shared secret | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f13",
+      "source": "file-processor",
+      "target": "clean-store",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads files",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: infrastructure.png shows the namespace intake reaching the storage account through private endpoints"
+          }
+        }
+      }
+    },
+    {
+      "id": "f14",
+      "source": "file-processor",
+      "target": "claims-system",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "sends claim records over ExpressRoute",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| File processor | Claims system | claim records | not encrypted | | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f15",
+      "source": "review-portal",
+      "target": "intake-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads verdicts",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: infrastructure.png shows the namespace intake reaching the intake database"
+          }
+        }
+      }
+    },
+    {
+      "id": "f16",
+      "source": "intake-api",
+      "target": "log-analytics-sentinel",
+      "data": [],
+      "type": "telemetry",
+      "data_direction": "source_to_target",
+      "label": "sends security events",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The intake API sends security events to Microsoft Sentinel."
+          }
+        }
+      }
+    },
+    {
+      "id": "f17",
+      "source": "review-portal",
+      "target": "entra-id",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "sign-in"
+    },
+    {
+      "id": "f18",
+      "source": "platform-engineers",
+      "target": "aks-api-server",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "administers the AKS cluster with Entra ID"
+    },
+    {
+      "id": "f19",
+      "source": "developers",
+      "target": "azure-repos",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "pull request"
+    },
+    {
+      "id": "f20",
+      "source": "reviewers",
+      "target": "azure-repos",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "approve pull request"
+    },
+    {
+      "id": "f21",
+      "source": "azure-repos",
+      "target": "azure-pipelines-build",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "build and unit tests"
+    },
+    {
+      "id": "f22",
+      "source": "azure-pipelines-build",
+      "target": "azure-container-registry",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "pushes images"
+    },
+    {
+      "id": "f23",
+      "source": "azure-container-registry",
+      "target": "azure-pipelines-deploy",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "images taken by the deploy stage"
+    },
+    {
+      "id": "f24",
+      "source": "pipeline-administrators",
+      "target": "azure-pipelines-deploy",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "edit pipeline, no review"
+    }
+  ],
+  "relations": [
+    {
+      "type": "stores",
+      "source": "upload-store",
+      "target": "claim-files"
+    },
+    {
+      "type": "stores",
+      "source": "clean-store",
+      "target": "claim-files"
+    },
+    {
+      "type": "stores",
+      "source": "clean-store",
+      "target": "processed-claim-records"
+    },
+    {
+      "type": "stores",
+      "source": "intake-database",
+      "target": "scan-verdicts"
+    },
+    {
+      "type": "processes",
+      "source": "intake-api",
+      "target": "claim-files"
+    },
+    {
+      "type": "processes",
+      "source": "file-scanner",
+      "target": "claim-files"
+    },
+    {
+      "type": "processes",
+      "source": "file-processor",
+      "target": "claim-files"
+    },
+    {
+      "type": "processes",
+      "source": "review-portal",
+      "target": "scan-verdicts"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "partner-system",
+      "target": "partner-api-key"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "claims-staff",
+      "target": "entra-id"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "platform-engineers",
+      "target": "entra-id"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "file-scanner",
+      "target": "intake-database-password"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "file-processor",
+      "target": "service-bus-connection-string"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "azure-pipelines-deploy",
+      "target": "deployment-service-principal-secret"
+    },
+    {
+      "type": "has_permission",
+      "source": "platform-engineers",
+      "target": "key-vault"
+    },
+    {
+      "type": "manages",
+      "source": "azure-pipelines-deploy",
+      "target": "intake-api"
+    },
+    {
+      "type": "manages",
+      "source": "azure-pipelines-deploy",
+      "target": "file-scanner"
+    },
+    {
+      "type": "manages",
+      "source": "azure-pipelines-deploy",
+      "target": "file-processor"
+    },
+    {
+      "type": "manages",
+      "source": "azure-pipelines-deploy",
+      "target": "review-portal"
+    },
+    {
+      "type": "manages",
+      "source": "pipeline-administrators",
+      "target": "azure-pipelines-deploy"
+    },
+    {
+      "type": "manages",
+      "source": "platform-engineers",
+      "target": "aks-api-server"
+    },
+    {
+      "type": "depends_on",
+      "source": "intake-api",
+      "target": "key-vault"
+    },
+    {
+      "type": "depends_on",
+      "source": "file-scanner",
+      "target": "key-vault"
+    },
+    {
+      "type": "depends_on",
+      "source": "review-portal",
+      "target": "entra-id"
+    },
+    {
+      "type": "depends_on",
+      "source": "upload-store",
+      "target": "private-endpoints"
+    },
+    {
+      "type": "depends_on",
+      "source": "clean-store",
+      "target": "private-endpoints"
+    },
+    {
+      "type": "depends_on",
+      "source": "scan-queue",
+      "target": "private-endpoints"
+    },
+    {
+      "type": "depends_on",
+      "source": "processing-queue",
+      "target": "private-endpoints"
+    },
+    {
+      "type": "depends_on",
+      "source": "key-vault",
+      "target": "private-endpoints"
+    },
+    {
+      "type": "protected_by",
+      "source": "intake-api",
+      "target": "azure-front-door"
+    },
+    {
+      "type": "protected_by",
+      "source": "review-portal",
+      "target": "azure-front-door"
+    },
+    {
+      "type": "logs_to",
+      "source": "intake-api",
+      "target": "log-analytics-sentinel"
+    }
+  ],
+  "call_facts": {
+    "partner-system~intake-api": {
+      "authorisation": {
+        "value": "coarse",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Partner system | Intake API | claim files and status requests | TLS | API key | by role | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Partner system | Intake API | claim files and status requests | TLS | API key | by role | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Partner system | Intake API | claim files and status requests | TLS | API key | by role | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "file-processor~processing-queue": {
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File processor | Processing queue | processing requests | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File processor | Processing queue | processing requests | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File processor | Processing queue | processing requests | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "platform-engineers~aks-api-server": {
+      "authentication": {
+        "value": "sso_mfa",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "Administrators sign in to the cluster through Entra ID."
+        }
+      }
+    },
+    "claims-staff~review-portal": {
+      "authentication": {
+        "value": "sso_mfa",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Claims staff | Review portal | verdicts and rejected files | TLS | SSO with MFA | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "coarse",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Claims staff | Review portal | verdicts and rejected files | TLS | SSO with MFA | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Claims staff | Review portal | verdicts and rejected files | TLS | SSO with MFA | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "intake-api~upload-store": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Intake API | Upload store | claim files | TLS | cloud IAM | | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Intake API | Upload store | claim files | TLS | cloud IAM | | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "intake-api~scan-queue": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Intake API | Scan queue | scan requests | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Intake API | Scan queue | scan requests | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Intake API | Scan queue | scan requests | TLS | cloud IAM | fine grained | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "file-scanner~upload-store": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File scanner | Upload store | claim files | TLS | cloud IAM | | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File scanner | Upload store | claim files | TLS | cloud IAM | | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "file-scanner~clean-store": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File scanner | Clean store | clean claim files | TLS | cloud IAM | | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File scanner | Clean store | clean claim files | TLS | cloud IAM | | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "file-scanner~intake-database": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File scanner | Intake database | verdicts | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File scanner | Intake database | verdicts | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| File scanner | Intake database | verdicts | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    }
+  },
+  "sources": [
+    {
+      "files": [
+        "architecture.md"
+      ],
+      "unused": [
+        "Partner systems call the intake API with an API key.",
+        "Each partner firm has one API key.",
+        "The intake API accepts files from partner systems, writes them to the upload store and publishes a scan request to the scan queue.",
+        "The file scanner reads the scan queue, scans each file with an antivirus engine and records the verdict in the intake database.",
+        "The file scanner moves clean files to the clean store and publishes a processing request to the processing queue.",
+        "Blob soft delete is turned off on the storage account.",
+        "The intake API, the file scanner, the file processor and the review portal run on one AKS cluster, in the namespace intake.",
+        "Images are not signed.",
+        "The pipeline deploys to AKS with a service principal that has the Contributor role on the subscription.",
+        "The service principal signs in with a client secret.",
+        "Pipeline administrators can change the pipeline without review.",
+        "The intake API returns the status of any file ID to any partner key.",
+        "Moving the claims system link to TLS is planned."
+      ],
+      "unplaced": [
+        "intake-api to key-vault: no such call in the drawing, so authentication is not recorded",
+        "file-scanner to key-vault: no such call in the drawing, so authentication is not recorded"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "trigger": "design",
+      "reason": "accepted a draft by thinker",
+      "by": "example build",
+      "at": "2026-12-25"
+    }
+  ]
+}

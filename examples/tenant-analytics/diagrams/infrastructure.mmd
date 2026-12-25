@@ -1,0 +1,43 @@
+flowchart TD
+    Internet(("Internet"))
+    Admins(["Platform engineers"])
+    subgraph Project["Google Cloud project: production"]
+        Armor["Cloud Armor"]
+        LB["Cloud Load Balancing"]
+        IAP["Identity-Aware Proxy"]
+        subgraph VPC["VPC network"]
+            subgraph NodeSubnet["Node subnet, no public addresses"]
+                subgraph GKE["GKE cluster, private control plane"]
+                    subgraph Edge["Namespace edge"]
+                        Ingress["Ingress controller"]
+                    end
+                    subgraph AppNS["Namespace app, default-deny"]
+                        Dash["Dashboard app"]
+                        Ingest["Ingest API"]
+                        Query["Query service"]
+                        Admin["Admin console"]
+                        Writer["Event writer"]
+                        Sched["Report scheduler"]
+                        Worker["Report worker"]
+                        Argo["Argo CD"]
+                    end
+                    subgraph Msg["Namespace messaging, no network policies"]
+                        Rabbit[["Event queue<br/>RabbitMQ"]]
+                    end
+                end
+            end
+            SQL[("Analytics database<br/>Cloud SQL for PostgreSQL")]
+            NAT["Cloud NAT"]
+        end
+        GCS[("Export store<br/>Cloud Storage bucket")]
+        Logs["Cloud Logging"]
+    end
+    Email["Email service (SaaS)"]
+    Internet -->|"HTTPS"| Armor --> LB --> Ingress
+    Ingress -->|"HTTP"| AppNS
+    AppNS --> Rabbit
+    AppNS --> SQL
+    Worker --> GCS
+    Worker --> NAT --> Email
+    Admins --> IAP --> GKE
+    GKE -.->|"audit and application logs"| Logs

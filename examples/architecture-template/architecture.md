@@ -6,7 +6,9 @@ names work too if you change the links). Then give this one file to the decompos
 
 - Write short, plain sentences, one fact each. A security fact from the text is kept only when the model can quote you.
 - Use the same name for a component in every section and every diagram.
-- Leave out what you do not know. Never guess: what is missing becomes a question later.
+- Leave out what you do not know, and leave table cells empty. Never guess: what is missing becomes a question later.
+- Tables are read by the tool itself, not by the model. In them, use the names from your diagrams and the words
+  listed above each table. A cell it does not understand is reported, not guessed.
 - "No" is an answer too: "The bucket is not encrypted" is worth writing.
 - These comments are removed before a model sees the file. Write your answers outside them.
 - No passwords, keys or tokens, in the text or in a screenshot.
@@ -67,38 +69,66 @@ Own premises: who can physically reach the equipment, and whether the devices th
 <!--
 From source code to production: repository, build, tests and scans, registry, deployment.
 Below it: who can change the code and the pipeline, who approves a release, which credentials the pipeline uses to
-deploy (long-lived or short-lived, and what they may do), and whether images and packages are scanned and signed, and
-whether deployment refuses those that are not.
+deploy, and whether images and packages are scanned and signed, and whether deployment refuses those that are not.
+
+In the table, one row for each key or password that a pipeline or service uses.
+- Lifetime: long-lived, short-lived
+- May do: broad, least privilege
 -->
 
+| Credential | Used by | Lifetime | May do |
+|---|---|---|---|
+
 ## 5. Technical description
+
+<!-- Fill in the tables, one row each. Anything a table cannot say goes in sentences under it. -->
 
 ### Connections
 
 <!--
-For each call: who starts it, who receives it and what is sent. Then, if you know:
-- encrypted with TLS, mutual TLS or a VPN, or not encrypted
-- how the receiver checks who is calling: not at all, a shared secret, a token, mutual TLS, cloud IAM,
-  or single sign-on with MFA
-- what the caller is allowed to do, and where that is enforced
-- if it uses a password or token, how long that stays valid
+One row for each call: who starts it and who receives it. A call that passes a load balancer can be one row from the
+caller to the service, with a second row for the last link if it differs.
+- Encryption: TLS, mutual TLS, VPN, not encrypted
+- How the receiver checks the caller: not at all, shared secret, password, API key, token, mutual TLS, cloud IAM, SSO with MFA
+- What the caller may do: anything, by role, fine grained
+- Credential lifetime: long-lived, short-lived
 -->
+
+| From | To | What is sent | Encryption | How the receiver checks the caller | What the caller may do | Credential lifetime |
+|---|---|---|---|---|---|---|
 
 ### Data stores and queues
 
 <!--
-For each: encryption at rest and who owns the key; whether it is public; which sources can connect; who may send or
-read messages; backups and whether a restore was tested; deletion protection; access logging; whether you can tell who
-changed a record; who administers it. For queues: where failed messages go, and any limit on volume.
+- Encryption at rest: not encrypted, provider key, customer key
+- Public: yes, no
+- Who can connect: anyone, the network, callers only
+- Backup: no, enabled, tested
+- Deletion protection, Access logging, Change tracking: yes, no
+- Who may send and read (queues): public, broad, least privilege
+- Dead letter queue, Volume limit (queues): yes, no
 -->
+
+| Store | Encryption at rest | Public | Who can connect | Backup | Deletion protection | Access logging | Change tracking |
+|---|---|---|---|---|---|---|---|
+
+| Queue | Encryption at rest | Who may send and read | Dead letter queue | Volume limit |
+|---|---|---|---|---|
 
 ### Services and functions
 
 <!--
-For each: input validation; rate limiting; what it does with a repeated message; how one tenant is kept from
-another's data; where it keeps passwords and keys; which cloud identity it uses and what that identity may do; which
-security events it logs. For containers: the Pod Security Standard. Whether abuse of the business process was thought through.
+- Input validation: yes, partial, no
+- Rate limiting, Tenant isolation: yes, no
+- Repeated messages: idempotent, no
+- Secrets: in code, environment variables, Kubernetes secret, secrets manager, no secrets
+- Cloud identity: node role, static keys, broad role, least privilege role
+- Images: none, scanned, signed and scanned
+- Security logging: none, application logs, security events
 -->
+
+| Service | Input validation | Rate limiting | Repeated messages | Tenant isolation | Secrets | Cloud identity | Images | Security logging |
+|---|---|---|---|---|---|---|---|---|
 
 ### Operations
 

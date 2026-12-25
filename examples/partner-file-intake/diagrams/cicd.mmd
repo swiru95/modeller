@@ -1,0 +1,16 @@
+flowchart LR
+    Dev(["Developers"])
+    Reviewers(["Two reviewers"])
+    PipeAdmin(["Pipeline administrators"])
+    Repo["Azure Repos"]
+    Build["Azure Pipelines<br/>build and unit tests"]
+    Scan["Image scan"]
+    ACR[("Azure Container Registry")]
+    Deploy["Azure Pipelines<br/>deploy stage"]
+    AKS["AKS cluster<br/>namespace intake"]
+    Dev -->|"pull request"| Repo
+    Reviewers -->|"approve pull request"| Repo
+    Repo --> Build --> Scan --> ACR
+    PipeAdmin -->|"edit pipeline, no review"| Deploy
+    ACR --> Deploy
+    Deploy -->|"service principal secret, Contributor"| AKS

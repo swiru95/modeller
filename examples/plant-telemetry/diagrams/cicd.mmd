@@ -1,0 +1,17 @@
+flowchart LR
+    Dev(["Cloud developers"])
+    Reviewers(["Two reviewers"])
+    Repo["GitHub repository<br/>cloud services"]
+    Build["GitHub Actions<br/>build, tests, image scan"]
+    ECR[("Amazon ECR")]
+    Deploy["GitHub Actions<br/>deploy job"]
+    ECS["Amazon ECS services"]
+    Contractor(["Contractor"])
+    Laptop["Contractor laptop<br/>builds line collector software"]
+    USB["USB stick"]
+    Collector["Line collectors"]
+    Dev -->|"pull request"| Repo
+    Reviewers -->|"approve"| Repo
+    Repo --> Build --> ECR --> Deploy
+    Deploy -->|"AWS OIDC role, own service only"| ECS
+    Contractor --> Laptop -->|"unsigned, unscanned"| USB --> Collector

@@ -307,6 +307,10 @@ def not_assessed(graph, cat, found, paths_total):
     for i, b in graph.boundaries.items():
         if b["type"] not in ("internet", "partner") and f"boundary:{b['type']}" not in cat["properties"]:
             add(i, b["name"], f"No rule for a {b['type'].replace('_', ' ')} boundary itself")
+    for source in graph.review.get("sources", []):
+        for key, why in (("unused", "Said in a document and not in the model"), ("unplaced", "In a table and not placed")):
+            for line in source.get(key) if isinstance(source.get(key), list) else []:
+                add("documents", "From your documents", f"{why}: {line}")
     if paths_total > SHOWN_PATHS:
         add("attack-paths", "Attack paths", f"Only the {SHOWN_PATHS} highest rated of {paths_total} are shown")
     for i, a in graph.assets.items():

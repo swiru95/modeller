@@ -1,0 +1,15 @@
+flowchart LR
+    Dev(["Developers"])
+    Approver(["IT platform team member"])
+    PowerUsers(["HR power users"])
+    Repo["GitHub repository"]
+    Build["GitHub Actions<br/>build, tests and image scan"]
+    Deploy["GitHub Actions<br/>deploy job"]
+    Prov["Provisioning API<br/>App Service"]
+    Flow["Onboarding flow<br/>production"]
+    Trigger["Hire trigger<br/>production"]
+    Dev -->|"pull request"| Repo --> Build --> Deploy
+    Approver -->|"approves deployment"| Deploy
+    Deploy -->|"federated identity, short-lived"| Prov
+    PowerUsers -->|"edit directly, no review"| Flow
+    PowerUsers -->|"edit directly, no review"| Trigger

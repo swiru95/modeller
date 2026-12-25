@@ -1,0 +1,27 @@
+flowchart LR
+    HRStaff(["«actor»<br/>HR staff"])
+    Manager(["«actor»<br/>Hiring manager"])
+    NewHire(["«actor»<br/>New hire"])
+    HRSys["«external system»<br/>HR system"]
+    Entra["«external system»<br/>Entra ID"]
+    subgraph App["HR onboarding workflow"]
+        Trigger["«component»<br/>Hire trigger"]
+        Flow["«component»<br/>Onboarding flow"]
+        Prov["«component»<br/>Provisioning API"]
+        List[("«list»<br/>Onboarding list")]
+        Library[("«document library»<br/>Onboarding document library")]
+        Channel["«channel»<br/>HR Teams channel"]
+    end
+    HRSys -->|"offer signed"| Trigger
+    Trigger -->|"creates onboarding record"| List
+    List -->|"record created"| Flow
+    Flow -->|"creates upload folder, sharing link"| Library
+    Flow -->|"emails sharing link"| NewHire
+    NewHire -->|"uploads identity documents"| Library
+    Flow -->|"posts new hire details"| Channel
+    Flow -->|"requests account"| Prov
+    Prov -->|"creates user, adds groups"| Entra
+    Prov -->|"writes account name"| HRSys
+    HRStaff --> List
+    HRStaff --> Channel
+    Manager --> Channel

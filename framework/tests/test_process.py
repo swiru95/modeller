@@ -18,7 +18,7 @@ FRAMEWORK = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRAMEWORK))
 sys.path.insert(0, str(FRAMEWORK / "tests"))
 
-from modeller import ai, cli  # noqa: E402
+from modeller import ai, cli, doctables  # noqa: E402
 from modeller.model import ReviewError, load, save  # noqa: E402
 from modeller.results import analyse  # noqa: E402
 from test_framework import BASE, CAT, EXAMPLE, KNOWLEDGE, bucket, by_id, fully_answered, run  # noqa: E402
@@ -703,7 +703,8 @@ class Gateway(Folder):
     def test_the_blank_template_says_nothing_and_the_example_has_its_diagrams(self):
         examples = FRAMEWORK.parent / "examples"
         texts, images = ai.load_documents([examples / "architecture-template" / "architecture.md"])
-        said = [line for line in texts[0][1].splitlines() if line.strip() and not line.startswith("#")]
+        self.assertEqual([raw for _, rows in doctables.read(texts[0][1]) for raw, _ in rows], [], "no filled rows")
+        said = [line for line in texts[0][1].splitlines() if line.strip() and not line.startswith(("#", "|"))]
         self.assertEqual([x for x in said if x not in ("High-level architecture", "Infrastructure architecture",
                                                         "CI/CD architecture")], [],
                          "an unfilled template says nothing about any system")
@@ -713,6 +714,24 @@ class Gateway(Folder):
         self.assertEqual([n for n, _, _ in images], ["images/high-level.png", "images/infrastructure.png", "images/cicd.png"])
         self.assertEqual(problems, [])
         self.assertNotIn("invented", texts[0][1])
+
+    def test_every_example_has_its_diagrams_and_tables_the_tool_understands(self):
+        found = sorted((FRAMEWORK.parent / "examples").glob("*/architecture.md"))
+        filled = [p for p in found if p.parent.name != "architecture-template"]
+        self.assertGreaterEqual(len(filled), 5)
+        for document in filled:
+            name, problems = document.parent.name, []
+            texts, images = ai.load_documents([document], problems)
+            self.assertEqual((len(images), problems), (3, []), name)
+            for columns, rows in doctables.read(texts[0][1]):
+                self.assertTrue(doctables.understood(columns), (name, columns))
+                for raw, row in rows:
+                    for column, cell in row.items():
+                        prop = {"encryption": "encryption_in_transit", "lifetime": "credential_type"}.get(column, column)
+                        if prop not in ("from", "to", "name", "credential", "sends", "used by"):
+                            self.assertIn(prop, doctables.WORDS, (name, raw))
+                            doctables._value(prop, cell, problems, raw)
+            self.assertEqual(problems, [], name)
 
     def test_words_claimed_as_quoted_must_be_in_a_document_even_with_pictures(self):
         reply = {"boundaries": [{"id": "acct", "type": "account", "name": "A"}],
@@ -898,6 +917,165 @@ class Gateway(Folder):
         self.assertEqual(argv[argv.index("--tools") + 1], "")
         for flag in ("--safe-mode", "--strict-mcp-config", "--no-session-persistence"):
             self.assertIn(flag, argv)
+
+
+class Tables(Folder):
+    """What the author puts in tables is read by code and laid over what a model drafted."""
+
+    DRAFT = {"boundaries": [{"id": "acct", "type": "account", "name": "A"}], "data_assets": [{"id": "jobs", "name": "Jobs"}],
+             "elements": [{"id": "web", "class": "compute", "name": "Web app", "boundary": "acct"},
+                          {"id": "alb", "class": "network", "name": "Application Load Balancer", "boundary": "acct",
+                           "component_types": ["load_balancer"]},
+                          {"id": "api", "class": "compute", "name": "Booking API", "boundary": "acct"},
+                          {"id": "db", "class": "data_store", "name": "Bookings database", "boundary": "acct"},
+                          {"id": "q", "class": "data_store", "name": "Job queue", "boundary": "acct", "service": "aws:sqs"},
+                          {"id": "ci", "class": "compute", "name": "Deploy job", "boundary": "acct", "component_types": ["ci_cd"]}],
+             "flows": [{"id": "f1", "source": "web", "target": "alb"}, {"id": "f2", "source": "alb", "target": "api"},
+                       {"id": "f3", "source": "api", "target": "db"}],
+             "relations": [], "calls": [{"source": "web", "target": "alb", "facts": {
+                 "authentication": {"value": "none", "evidence": {"quote": "anyone may call"}}}}]}
+
+    DOCUMENT = """# App
+Anyone may call the load balancer. The keys are never rotated. The team likes coffee.
+
+| From | To | What is sent | Encryption | How the receiver checks the caller |
+|---|---|---|---|---|
+| Web app | Booking API | jobs | TLS | token |
+| Load balancer | Booking API | jobs | plain HTTP | |
+| Booking API | Job queue | jobs | | cloud IAM |
+| Booking API | Bookings database | | sort of | |
+| Booking API | Mainframe | | TLS | |
+
+| Store | Encryption at rest | Public | Colour | Rate limiting |
+|---|---|---|---|---|
+| Bookings database | customer key | no | blue | yes |
+| Job queue | provider key | ? | | |
+
+| Credential | Used by | Lifetime | May do |
+|---|---|---|---|
+| Deploy key | Deploy job | long-lived | broad |
+"""
+
+    def drafted(self):
+        texts = [("a.md", self.DOCUMENT)]
+        draft, _ = ai.draft_from(copy.deepcopy(self.DRAFT), CAT, texts, [])
+        return draft, doctables.apply(draft, texts, CAT), texts
+
+    def test_cells_become_facts_on_the_right_part(self):
+        draft, problems, _ = self.drafted()
+        flows = by_id(draft["flows"])
+        value = lambda item, name: item.get("facts", {}).get(name, {}).get("value")
+        self.assertEqual(value(flows["f1"], "encryption_in_transit"), "tls")
+        self.assertEqual(value(flows["f2"], "encryption_in_transit"), "none", "the row about one link has the last word on it")
+        calls = {(c["source"], c["target"]): c for c in draft["calls"]}
+        self.assertEqual(value(calls["web", "api"], "authentication"), "token")
+        self.assertEqual(value(calls["api", "q"], "authentication"), "cloud_iam")
+        self.assertTrue([f for f in draft["flows"] if (f["source"], f["target"]) == ("api", "q")], "the drawing had missed it")
+        elements = by_id(draft["elements"])
+        self.assertEqual(elements["q"]["class"], "integration", "a queue is not a database, whatever the model said")
+        self.assertEqual(value(elements["db"], "encryption_at_rest"), "customer_key")
+        self.assertEqual(value(elements["q"], "encryption_at_rest"), "provider_key")
+        self.assertIsNone(value(elements["q"], "public_access"))
+        self.assertEqual(value(elements["credential-deploy-key"], "credential_type"), "long_lived")
+        self.assertIn({"type": "authenticates_as", "source": "ci", "target": "credential-deploy-key"}, draft["relations"])
+        for item in [*draft["elements"], *draft["flows"]]:
+            for fact in item.get("facts", {}).values():
+                self.assertEqual(fact["source"], "ai_extracted", "a table is still only a document's claim")
+        for said in ("'sort of' is not understood", "'Mainframe'", "column 'colour'", "rate limiting does not apply"):
+            self.assertTrue([p for p in problems if said in p], (said, problems))
+
+    def test_a_plural_in_a_table_finds_the_part(self):
+        reply = copy.deepcopy(self.DRAFT)
+        reply["elements"].append({"id": "key", "class": "identity", "name": "Partner API key", "boundary": "acct"})
+        document = ("| From | To | How the receiver checks the caller |\n|---|---|---|\n| Web apps | Booking APIs | token |\n\n"
+                    "| Credential | Used by | Lifetime |\n|---|---|---|\n| Partner API keys | Web apps | long-lived |\n")
+        texts = [("a.md", document)]
+        draft, _ = ai.draft_from(reply, CAT, texts, [])
+        self.assertEqual(doctables.apply(draft, texts, CAT), [])
+        self.assertIn({"type": "authenticates_as", "source": "web", "target": "key"}, draft["relations"])
+        self.assertEqual(len([e for e in draft["elements"] if e["class"] == "identity"]), 1)
+        two = doctables._finder([{"id": "a", "name": "Booking API"}, {"id": "b", "name": "Partner API"}])
+        self.assertIsNone(two("APIs"), "two parts fit")
+
+    def test_parts_that_rules_look_for_get_their_type_from_their_name(self):
+        reply = copy.deepcopy(self.DRAFT)
+        for identifier, name in (("v", "Site VPN device"), ("fw", "Plant firewall"), ("pe", "Private endpoints"),
+                                 ("waf", "Web application firewall")):
+            reply["elements"].append({"id": identifier, "class": "network", "name": name, "boundary": "acct"})
+        draft, _ = ai.draft_from(reply, CAT, [("a.md", self.DOCUMENT)], [])
+        types = {e["id"]: e.get("component_types", []) for e in draft["elements"]}
+        self.assertEqual([types[i] for i in ("v", "fw", "pe", "waf")], [["vpn"], ["firewall"], ["private_endpoint"], []])
+        self.assertTrue({"vpn", "firewall", "private_endpoint"} <= set(ai._known_types(CAT)))
+
+    def test_isolation_said_of_a_part_is_checked_when_nobody_said_the_system_is_shared(self):
+        def raised(**objectives):
+            review = {"schema_version": "0.1.0", "review": {"id": "x", "name": "x", "private": False},
+                      "objectives": {"business_purpose": "x", **objectives}, "boundaries": self.DRAFT["boundaries"],
+                      "elements": [{"id": "api", "class": "compute", "name": "API", "boundary": "acct", "facts": {
+                          "tenant_isolation": {"value": "none", "status": "inferred", "source": "ai_extracted",
+                                               "evidence": {"note": "n"}}}}],
+                      "data_assets": [], "flows": [], "relations": []}
+            return [t for t in run(review)["threats"] if t["id"] == "tenant:api"]
+        self.assertTrue(raised())
+        self.assertIsNone(raised()[0]["floor"], "a document's claim confirms nothing")
+        self.assertTrue(raised(multi_tenant=True))
+        self.assertFalse(raised(multi_tenant=False))
+
+    def test_business_data_called_telemetry_is_still_a_call(self):
+        reply = copy.deepcopy(self.DRAFT)
+        reply["elements"].append({"id": "siem", "class": "security_service", "name": "SIEM", "boundary": "acct"})
+        reply["flows"] = [{"id": "f1", "source": "api", "target": "db", "type": "telemetry"},
+                          {"id": "f2", "source": "api", "target": "siem", "type": "telemetry"}]
+        draft, _ = ai.draft_from(reply, CAT, [("a.md", self.DOCUMENT)], [])
+        self.assertEqual([f["type"] for f in draft["flows"]], ["request", "telemetry"])
+
+    def test_a_model_cannot_read_a_meaning_into_an_empty_cell(self):
+        reply = copy.deepcopy(self.DRAFT)
+        reply["calls"] = [{"source": "alb", "target": "api", "facts": {
+            "authentication": {"value": "none", "evidence": {"quote": "Load balancer | Booking API | jobs | plain HTTP | |"}}}}]
+        draft, dropped = ai.draft_from(reply, CAT, [("a.md", self.DOCUMENT)], [("x.png", "image/png", b"x")])
+        self.assertEqual(draft["calls"], [])
+        self.assertEqual(dropped, [], "a table row is read by code: not a rejection worth reporting")
+        other = "| Topic | Note |\n|---|---|\n| Door | the door is locked |\n"
+        self.assertIn("the door is locked", doctables.without_read_tables(other), "a table code does not read is left alone")
+
+    def test_a_credential_the_model_drew_is_not_added_twice(self):
+        reply = copy.deepcopy(self.DRAFT)
+        reply["elements"].append({"id": "key", "class": "identity", "name": "Deploy key", "boundary": "acct"})
+        reply["relations"] = [{"type": "authenticates_as", "source": "ci", "target": "key"}]
+        texts = [("a.md", self.DOCUMENT)]
+        draft, _ = ai.draft_from(reply, CAT, texts, [])
+        doctables.apply(draft, texts, CAT)
+        identities = [e for e in draft["elements"] if e["class"] == "identity"]
+        self.assertEqual([(e["id"], e["facts"]["credential_type"]["value"]) for e in identities], [("key", "long_lived")])
+        self.assertEqual(len(draft["relations"]), 1)
+
+    def test_security_sentences_nobody_used_are_listed(self):
+        draft, _, texts = self.drafted()
+        quotes = [f["evidence"]["quote"] for c in draft["calls"] for f in c["facts"].values()] + ["anyone may call"]
+        self.assertEqual(doctables.unused(texts, quotes), ["The keys are never rotated."])
+
+    def test_an_accepted_draft_records_who_checks_whom_and_what_was_left_out(self):
+        draft, problems, texts = self.drafted()
+        (self.dir / "draft.json").write_text(json.dumps({"draft": draft, "documents": ["a.md"], "unplaced": problems,
+                                                         "unused": ["The keys are never rotated."]}), encoding="utf-8")
+        self.tm("accept-draft", "--by", "Sam", "--replace")
+        calls = self.review()["call_facts"]
+        self.assertEqual(calls["web~api"]["authentication"]["value"], "token")
+        self.assertEqual(calls["api~q"]["authentication"]["value"], "cloud_iam")
+        left = [x["why"] for x in self.result()["not_assessed"] if x["id"] == "documents"]
+        self.assertTrue([w for w in left if "never rotated" in w])
+        self.assertTrue([w for w in left if "Mainframe" in w])
+
+    def test_a_call_said_of_the_load_balancer_reaches_the_call_behind_it(self):
+        review = {"schema_version": "0.1.0", "review": {"id": "x", "name": "x", "private": False},
+                  "objectives": {"business_purpose": "x"}, "boundaries": self.DRAFT["boundaries"],
+                  "elements": self.DRAFT["elements"][:3], "data_assets": [], "flows": self.DRAFT["flows"][:2], "relations": []}
+        fact = {"value": "token", "status": "inferred", "source": "ai_extracted", "evidence": {"note": "n"}}
+        missed = ai._place_calls(review, [{"source": "web", "target": "alb", "facts": {"authentication": fact}},
+                                          {"source": "api", "target": "web", "facts": {"authentication": fact}}], CAT)
+        self.assertEqual(list(review["call_facts"]), ["web~api"])
+        self.assertEqual(len(missed), 1)
 
 
 class Lifecycle(unittest.TestCase):

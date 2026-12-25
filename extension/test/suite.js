@@ -124,8 +124,12 @@ async function check() {
   await pause('detached');
 
   const example = state.dir;
-  await vscode.commands.executeCommand('threatModel.createReview', 'My new system');
+  await vscode.commands.executeCommand('threatModel.createReview', 'My new system', true);
   assert.strictEqual(state.view.review.id, 'my-new-system');
+  assert.ok(state.dir.includes(path.join('reviews', 'private', 'my-new-system')), 'a private review lives in reviews/private');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(state.dir, 'review.json'), 'utf8')).review.private, true);
+  assert.strictEqual(fs.readFileSync(path.join(state.dir, '..', '.gitignore'), 'utf8'), '*\n');
+  assert.ok(state.view.models.filter((m) => m.kind === 'claude').every((m) => m.refused), 'hosted models are refused for it');
   assert.ok(state.view.threats.length && state.view.questions.length);
   assert.notStrictEqual(state.dir, example);
   step('a new review can be created and analysed');

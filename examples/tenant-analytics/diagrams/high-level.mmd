@@ -1,0 +1,38 @@
+flowchart LR
+    User(["«actor»<br/>Customer user"])
+    CustSys(["«actor»<br/>Customer system"])
+    Support(["«actor»<br/>Support engineer"])
+    IdP["«external system»<br/>Customer identity provider"]
+    Email["«external system»<br/>Email service"]
+    subgraph App["Tenant analytics SaaS"]
+        Ingress["«component»<br/>Ingress controller"]
+        Dash["«component»<br/>Dashboard app"]
+        Ingest["«component»<br/>Ingest API"]
+        Query["«component»<br/>Query service"]
+        Admin["«component»<br/>Admin console"]
+        Writer["«component»<br/>Event writer"]
+        Sched["«component»<br/>Report scheduler"]
+        Worker["«component»<br/>Report worker"]
+        Queue[["«queue»<br/>Event queue"]]
+        DB[("«database»<br/>Analytics database")]
+        Exports[("«object store»<br/>Export store")]
+    end
+    User --> Ingress
+    CustSys -->|"sales events, API key"| Ingress
+    Support --> Ingress
+    User -.->|"OIDC sign-in"| IdP
+    Ingress --> Dash
+    Ingress --> Ingest
+    Ingress --> Query
+    Ingress --> Admin
+    Dash -->|"dashboard queries"| Query
+    Ingest -->|"publishes events"| Queue
+    Sched -->|"publishes report jobs"| Queue
+    Writer -->|"consumes events"| Queue
+    Writer -->|"writes events"| DB
+    Query -->|"runs queries"| DB
+    Admin -->|"tenant settings"| DB
+    Worker -->|"consumes report jobs"| Queue
+    Worker -->|"runs report queries"| DB
+    Worker -->|"writes exports"| Exports
+    Worker -->|"sends report links"| Email

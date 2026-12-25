@@ -30,7 +30,7 @@ def band_of(total):
 
 def objects(graph):
     """Everything that can carry properties, with what the rules need to know about it."""
-    multi_tenant = bool(graph.objectives.get("multi_tenant"))
+    multi_tenant = graph.objectives.get("multi_tenant")    # not stated: a part with something said about it counts
     exposure = {i: graph.exposure(i) for i in graph.elements}
     widest = lambda ids: max((exposure[i] for i in ids), key=["internal", "partner", "internet"].index, default="internal")
 
@@ -46,7 +46,7 @@ def objects(graph):
         yield {"id": i, "on": "element", "kind": e["class"], "class": e["class"], "types": types, "source": e,
                "entry": i in graph.entries and graph._placed(i) != "internet", "authn_options": authn_options,
                "exposure": exposure[i], "receives_data": graph.receives_data(i), "consumes": graph.consumes(i),
-               "human": e["class"] == "actor", "multi_tenant": multi_tenant, "assets": graph.assets_of(i),
+               "human": e["class"] == "actor", "multi_tenant": i in graph.tenant_stated if multi_tenant is None else multi_tenant, "assets": graph.assets_of(i),
                "authn": authn, "authn_keys": authn_keys, "elements": [i], "names": {"name": e["name"]},
                "via": vias(i), "services": [e.get("service")], "k8s": "container_platform" in types}
     for i, b in graph.boundaries.items():

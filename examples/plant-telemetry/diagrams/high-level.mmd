@@ -1,0 +1,37 @@
+flowchart LR
+    Operator(["«actor»<br/>Line operator"])
+    Engineer(["«actor»<br/>Process engineer"])
+    Vendor(["«actor»<br/>Machine vendor"])
+    subgraph Plant["Plant telemetry: plant side"]
+        PLC["«device»<br/>PLC"]
+        HMI["«device»<br/>HMI panel"]
+        Collector["«component»<br/>Line collector"]
+        Historian[("«database»<br/>Historian database")]
+        Gateway["«component»<br/>Plant gateway"]
+        Jump["«component»<br/>Remote access jump host"]
+    end
+    subgraph Cloud["Plant telemetry: cloud side"]
+        IngestSvc["«component»<br/>Telemetry ingest service"]
+        Stream[["«stream»<br/>Telemetry stream"]]
+        Loader["«component»<br/>Lake loader"]
+        Lake[("«object store»<br/>Data lake")]
+        Recipe["«component»<br/>Recipe service"]
+        RecipeStore[("«database»<br/>Recipe store")]
+        Dash["«component»<br/>Engineering dashboard"]
+    end
+    Operator --> HMI --> PLC
+    Collector -->|"reads values, applies recipes"| PLC
+    Collector -->|"writes telemetry"| Historian
+    Gateway -->|"reads new rows"| Historian
+    Gateway -->|"sends telemetry"| IngestSvc
+    Recipe -->|"recipe updates"| Gateway
+    Gateway -->|"recipe updates"| Collector
+    IngestSvc --> Stream
+    Loader -->|"consumes"| Stream
+    Loader -->|"writes"| Lake
+    Engineer --> Dash
+    Dash -->|"reads telemetry"| Lake
+    Dash -->|"publishes recipes"| Recipe
+    Recipe --> RecipeStore
+    Vendor -->|"remote desktop"| Jump
+    Jump -.->|"support access"| Collector

@@ -1,0 +1,1915 @@
+{
+  "schema_version": "0.1.0",
+  "review": {
+    "id": "tenant-analytics",
+    "name": "Tenant analytics SaaS",
+    "private": false
+  },
+  "objectives": {
+    "business_purpose": "Tenant analytics is a B2B SaaS product for retail chains: about 120 customer companies (tenants) send sales events and view dashboards and reports. It is operated by the company as a GDPR processor for customers in the EU and the UK."
+  },
+  "boundaries": [
+    {
+      "id": "b-internet",
+      "type": "internet",
+      "name": "Internet / external"
+    },
+    {
+      "id": "b-account",
+      "type": "account",
+      "name": "Google Cloud project: production",
+      "facts": {
+        "admin_mfa": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Four platform engineers administer the project and the cluster with company single sign-on and MFA."
+          }
+        },
+        "audit_trail": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "GKE audit logging is enabled."
+          }
+        }
+      }
+    },
+    {
+      "id": "b-vpc",
+      "type": "vpc",
+      "name": "VPC network",
+      "parent": "b-account"
+    },
+    {
+      "id": "b-subnet",
+      "type": "subnet",
+      "name": "Node subnet",
+      "parent": "b-vpc",
+      "facts": {
+        "internet_route": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Nodes have no public addresses."
+          }
+        }
+      }
+    },
+    {
+      "id": "b-cluster",
+      "type": "cluster",
+      "name": "GKE cluster",
+      "parent": "b-subnet",
+      "facts": {
+        "api_endpoint": {
+          "value": "private",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The GKE control plane has a private endpoint."
+          }
+        },
+        "admin_access": {
+          "value": "named_with_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Administrators reach it through Identity-Aware Proxy."
+          }
+        },
+        "audit_logging": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "GKE audit logging is enabled."
+          }
+        },
+        "secrets_encryption": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Application-layer secrets encryption is not enabled."
+          }
+        },
+        "node_metadata": {
+          "value": "exposed",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Pods can reach the node metadata server."
+          }
+        }
+      }
+    },
+    {
+      "id": "b-ns-edge",
+      "type": "namespace",
+      "name": "Namespace edge",
+      "parent": "b-cluster"
+    },
+    {
+      "id": "b-ns-app",
+      "type": "namespace",
+      "name": "Namespace app",
+      "parent": "b-cluster",
+      "facts": {
+        "network_policy": {
+          "value": "default_deny",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The app namespace has a default-deny network policy."
+          }
+        },
+        "egress_policy": {
+          "value": "open",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Outbound traffic goes through Cloud NAT and is not restricted."
+          }
+        }
+      }
+    },
+    {
+      "id": "b-ns-messaging",
+      "type": "namespace",
+      "name": "Namespace messaging",
+      "parent": "b-cluster",
+      "facts": {
+        "network_policy": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The messaging namespace has no network policies."
+          }
+        }
+      }
+    }
+  ],
+  "elements": [
+    {
+      "id": "customer-user",
+      "class": "actor",
+      "name": "Customer user",
+      "boundary": "b-internet"
+    },
+    {
+      "id": "customer-system",
+      "class": "actor",
+      "name": "Customer system",
+      "boundary": "b-internet"
+    },
+    {
+      "id": "support-engineer",
+      "class": "actor",
+      "name": "Support engineer",
+      "boundary": "b-internet",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Support engineers sign in to the admin console through the company single sign-on with MFA."
+          }
+        }
+      }
+    },
+    {
+      "id": "platform-engineers",
+      "class": "actor",
+      "name": "Platform engineers",
+      "boundary": "b-internet",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "company single sign-on and MFA"
+          }
+        }
+      }
+    },
+    {
+      "id": "developers",
+      "class": "actor",
+      "name": "Developers",
+      "boundary": "b-internet"
+    },
+    {
+      "id": "reviewer",
+      "class": "actor",
+      "name": "Reviewer",
+      "boundary": "b-internet"
+    },
+    {
+      "id": "release-manager",
+      "class": "actor",
+      "name": "Release manager",
+      "boundary": "b-internet"
+    },
+    {
+      "id": "customer-identity-provider",
+      "class": "external_system",
+      "name": "Customer identity provider",
+      "boundary": "b-internet"
+    },
+    {
+      "id": "email-service",
+      "class": "external_system",
+      "name": "Email service",
+      "boundary": "b-internet"
+    },
+    {
+      "id": "cloud-armor",
+      "class": "security_service",
+      "name": "Cloud Armor",
+      "boundary": "b-account",
+      "component_types": [
+        "firewall_waf"
+      ],
+      "service": "gcp:cloud-armor"
+    },
+    {
+      "id": "cloud-load-balancer",
+      "class": "network",
+      "name": "Cloud Load Balancing",
+      "boundary": "b-account",
+      "component_types": [
+        "load_balancer"
+      ],
+      "service": "gcp:cloud-load-balancing",
+      "facts": {
+        "reachable_from": {
+          "value": "internet",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "note": "read from a picture: Internet -> HTTPS -> Cloud Armor -> Cloud Load Balancing in infrastructure diagram"
+          }
+        }
+      }
+    },
+    {
+      "id": "iap",
+      "class": "security_service",
+      "name": "Identity-Aware Proxy",
+      "boundary": "b-account",
+      "component_types": [
+        "identity"
+      ],
+      "service": "gcp:iap",
+      "facts": {
+        "mfa": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Administrators reach it through Identity-Aware Proxy."
+          }
+        }
+      }
+    },
+    {
+      "id": "cloud-nat",
+      "class": "network",
+      "name": "Cloud NAT",
+      "boundary": "b-vpc",
+      "component_types": [
+        "network"
+      ],
+      "service": "gcp:cloud-nat",
+      "facts": {
+        "ruleset": {
+          "value": "permissive",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Outbound traffic goes through Cloud NAT and is not restricted."
+          }
+        }
+      }
+    },
+    {
+      "id": "cloud-logging",
+      "class": "security_service",
+      "name": "Cloud Logging",
+      "boundary": "b-account",
+      "component_types": [
+        "logging_monitoring"
+      ],
+      "service": "gcp:cloud-logging",
+      "facts": {
+        "alerting": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "An on-call engineer is alerted on error rates only."
+          }
+        }
+      }
+    },
+    {
+      "id": "binary-authorization",
+      "class": "security_service",
+      "name": "Binary Authorization",
+      "boundary": "b-account",
+      "service": "gcp:binary-authorization"
+    },
+    {
+      "id": "analytics-database",
+      "class": "data_store",
+      "name": "Analytics database (Cloud SQL for PostgreSQL)",
+      "boundary": "b-vpc",
+      "component_types": [
+        "relational_db"
+      ],
+      "service": "gcp:cloud-sql",
+      "facts": {
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Analytics database | provider key | no | the network | tested | yes | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Analytics database | provider key | no | the network | tested | yes | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Analytics database | provider key | no | the network | tested | yes | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "network",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Analytics database | provider key | no | the network | tested | yes | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "tested",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Analytics database | provider key | no | the network | tested | yes | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "deletion_protection": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Analytics database | provider key | no | the network | tested | yes | no | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "export-store",
+      "class": "data_store",
+      "name": "Export store (Cloud Storage bucket)",
+      "boundary": "b-account",
+      "component_types": [
+        "object_storage"
+      ],
+      "service": "gcp:cloud-storage",
+      "facts": {
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Export store | provider key | no | callers only | no | no | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Export store | provider key | no | callers only | no | no | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "deletion_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Export store | provider key | no | callers only | no | no | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Export store | provider key | no | callers only | no | no | | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "callers_only",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Export store | provider key | no | callers only | no | no | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "event-queue",
+      "class": "integration",
+      "name": "Event queue (RabbitMQ)",
+      "boundary": "b-ns-messaging",
+      "component_types": [
+        "messaging"
+      ],
+      "facts": {
+        "quota": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event queue | not encrypted | broad | yes | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "encryption_at_rest": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event queue | not encrypted | broad | yes | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_policy": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event queue | not encrypted | broad | yes | no |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "dead_letter_queue": {
+          "value": "configured",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event queue | not encrypted | broad | yes | no |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "gitlab-ci",
+      "class": "compute",
+      "name": "GitLab CI",
+      "boundary": "b-internet",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "argo-cd",
+      "class": "compute",
+      "name": "Argo CD",
+      "boundary": "b-ns-app",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "gitlab-application-repository",
+      "class": "data_store",
+      "name": "GitLab application repository",
+      "boundary": "b-internet",
+      "facts": {
+        "change_tracking": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The main branch is protected."
+          }
+        }
+      }
+    },
+    {
+      "id": "gitlab-deployment-repository",
+      "class": "data_store",
+      "name": "GitLab deployment repository",
+      "boundary": "b-internet",
+      "facts": {
+        "change_tracking": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Merges to the deployment repository need the approval of a release manager."
+          }
+        }
+      }
+    },
+    {
+      "id": "artifact-registry",
+      "class": "data_store",
+      "name": "Artifact Registry",
+      "boundary": "b-account",
+      "component_types": [
+        "container_registry"
+      ],
+      "service": "gcp:artifact-registry"
+    },
+    {
+      "id": "ingress-controller",
+      "class": "compute",
+      "name": "Ingress controller",
+      "boundary": "b-ns-edge",
+      "component_types": [
+        "api_gateway"
+      ]
+    },
+    {
+      "id": "dashboard-app",
+      "class": "compute",
+      "name": "Dashboard app",
+      "boundary": "b-ns-app",
+      "component_types": [
+        "web_app_hosting"
+      ],
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Dashboard app | yes | | | yes | no secrets | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "tenant_isolation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Dashboard app | yes | | | yes | no secrets | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "no_secrets",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Dashboard app | yes | | | yes | no secrets | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "signed_and_scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Dashboard app | yes | | | yes | no secrets | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Dashboard app | yes | | | yes | no secrets | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "ingest-api",
+      "class": "compute",
+      "name": "Ingest API",
+      "boundary": "b-ns-app",
+      "component_types": [
+        "api_gateway"
+      ],
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingest API | yes | yes | | yes | Kubernetes secret | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "rate_limiting": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingest API | yes | yes | | yes | Kubernetes secret | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "tenant_isolation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingest API | yes | yes | | yes | Kubernetes secret | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "kubernetes_secret",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingest API | yes | yes | | yes | Kubernetes secret | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "signed_and_scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingest API | yes | yes | | yes | Kubernetes secret | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingest API | yes | yes | | yes | Kubernetes secret | | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "query-service",
+      "class": "compute",
+      "name": "Query service",
+      "boundary": "b-ns-app",
+      "facts": {
+        "rate_limiting": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | partial | no | | yes | Kubernetes secret | node role | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "input_validation": {
+          "value": "partial",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | partial | no | | yes | Kubernetes secret | node role | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "tenant_isolation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | partial | no | | yes | Kubernetes secret | node role | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "kubernetes_secret",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | partial | no | | yes | Kubernetes secret | node role | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "node_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | partial | no | | yes | Kubernetes secret | node role | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "signed_and_scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | partial | no | | yes | Kubernetes secret | node role | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | partial | no | | yes | Kubernetes secret | node role | signed and scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "admin-console",
+      "class": "compute",
+      "name": "Admin console",
+      "boundary": "b-ns-app",
+      "component_types": [
+        "web_app_hosting"
+      ],
+      "facts": {
+        "security_logging": {
+          "value": "security_events",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Admin console | yes | | | | Kubernetes secret | | signed and scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Admin console | yes | | | | Kubernetes secret | | signed and scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "kubernetes_secret",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Admin console | yes | | | | Kubernetes secret | | signed and scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "signed_and_scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Admin console | yes | | | | Kubernetes secret | | signed and scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "event-writer",
+      "class": "compute",
+      "name": "Event writer",
+      "boundary": "b-ns-app",
+      "facts": {
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event writer | yes | | idempotent | yes | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "idempotent",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event writer | yes | | idempotent | yes | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "tenant_isolation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event writer | yes | | idempotent | yes | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "kubernetes_secret",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event writer | yes | | idempotent | yes | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "node_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event writer | yes | | idempotent | yes | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "signed_and_scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event writer | yes | | idempotent | yes | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "report-scheduler",
+      "class": "compute",
+      "name": "Report scheduler",
+      "boundary": "b-ns-app"
+    },
+    {
+      "id": "report-worker",
+      "class": "compute",
+      "name": "Report worker",
+      "boundary": "b-ns-app",
+      "facts": {
+        "replay_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report worker | | | no | no | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "tenant_isolation": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report worker | | | no | no | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "kubernetes_secret",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report worker | | | no | no | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "workload_identity": {
+          "value": "node_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report worker | | | no | no | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "signed_and_scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report worker | | | no | no | Kubernetes secret | node role | signed and scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "tenant-api-key",
+      "class": "identity",
+      "name": "Tenant API keys",
+      "boundary": "b-internet",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Tenant API keys | Customer systems | long-lived | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "artifact-registry-push-key",
+      "class": "identity",
+      "name": "Artifact Registry push key",
+      "boundary": "b-internet",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Artifact Registry push key | GitLab CI | long-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "privilege": {
+          "value": "least_privilege",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Artifact Registry push key | GitLab CI | long-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "argo-repository-token",
+      "class": "identity",
+      "name": "Argo CD repository token",
+      "boundary": "b-ns-app",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Argo CD repository token | Argo CD | long-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "privilege": {
+          "value": "least_privilege",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Argo CD repository token | Argo CD | long-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "rabbitmq-shared-user",
+      "class": "identity",
+      "name": "Shared RabbitMQ user",
+      "boundary": "b-ns-messaging",
+      "facts": {
+        "privilege": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "All services use the same RabbitMQ user."
+          }
+        }
+      }
+    }
+  ],
+  "data_assets": [
+    {
+      "id": "sales-events",
+      "name": "Sales events",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Sales events are confidential personal data"
+          }
+        },
+        "categories": {
+          "value": [
+            "personal"
+          ],
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Sales events can hold loyalty card numbers and email addresses of shoppers."
+          }
+        },
+        "availability_need": {
+          "value": "high",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The business need is high."
+          }
+        }
+      }
+    },
+    {
+      "id": "report-exports",
+      "name": "Report exports",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Report exports are confidential"
+          }
+        }
+      }
+    },
+    {
+      "id": "tenant-settings",
+      "name": "Tenant settings",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Tenant settings and user accounts are confidential"
+          }
+        }
+      }
+    },
+    {
+      "id": "user-accounts",
+      "name": "User accounts",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Tenant settings and user accounts are confidential"
+          }
+        }
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "fl-1",
+      "source": "customer-user",
+      "target": "dashboard-app",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "dashboards and filters",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Customer user | Dashboard app | dashboards and filters | TLS | token | by role | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-2",
+      "source": "customer-system",
+      "target": "ingest-api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "sales events",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Customer system | Ingest API | sales events | TLS | API key | fine grained | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-3",
+      "source": "support-engineer",
+      "target": "admin-console",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "tenant settings",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Support engineer | Admin console | tenant settings | TLS | SSO with MFA | anything | short-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-4",
+      "source": "ingress-controller",
+      "target": "query-service",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "queries",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingress controller | Query service | queries | not encrypted | | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-5",
+      "source": "ingest-api",
+      "target": "event-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "publishes events",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Ingest API | Event queue | sales events | not encrypted | password | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-6",
+      "source": "report-scheduler",
+      "target": "event-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "publishes report jobs",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report scheduler | Event queue | report jobs | not encrypted | password | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-7",
+      "source": "event-writer",
+      "target": "analytics-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes events",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Event writer | Analytics database | sales events | TLS | password | | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-8",
+      "source": "query-service",
+      "target": "analytics-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "runs queries",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Query service | Analytics database | queries | TLS | password | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-9",
+      "source": "report-worker",
+      "target": "export-store",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes exports",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report worker | Export store | report exports | TLS | cloud IAM | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-10",
+      "source": "report-worker",
+      "target": "email-service",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "sends report links",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Report worker | Email service | report links | TLS | API key | | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "fl-11",
+      "source": "event-writer",
+      "target": "event-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "consumes events"
+    },
+    {
+      "id": "fl-12",
+      "source": "report-worker",
+      "target": "event-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "consumes report jobs"
+    },
+    {
+      "id": "fl-13",
+      "source": "report-worker",
+      "target": "analytics-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "runs report queries"
+    },
+    {
+      "id": "fl-14",
+      "source": "admin-console",
+      "target": "analytics-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "tenant settings"
+    },
+    {
+      "id": "fl-15",
+      "source": "customer-user",
+      "target": "customer-identity-provider",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "OIDC sign-in"
+    },
+    {
+      "id": "fl-16",
+      "source": "dashboard-app",
+      "target": "query-service",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "dashboard queries"
+    }
+  ],
+  "relations": [
+    {
+      "type": "stores",
+      "source": "analytics-database",
+      "target": "sales-events"
+    },
+    {
+      "type": "stores",
+      "source": "analytics-database",
+      "target": "tenant-settings"
+    },
+    {
+      "type": "stores",
+      "source": "analytics-database",
+      "target": "user-accounts"
+    },
+    {
+      "type": "stores",
+      "source": "export-store",
+      "target": "report-exports"
+    },
+    {
+      "type": "processes",
+      "source": "ingest-api",
+      "target": "sales-events"
+    },
+    {
+      "type": "processes",
+      "source": "event-writer",
+      "target": "sales-events"
+    },
+    {
+      "type": "processes",
+      "source": "query-service",
+      "target": "sales-events"
+    },
+    {
+      "type": "processes",
+      "source": "report-worker",
+      "target": "sales-events"
+    },
+    {
+      "type": "processes",
+      "source": "report-worker",
+      "target": "report-exports"
+    },
+    {
+      "type": "processes",
+      "source": "dashboard-app",
+      "target": "sales-events"
+    },
+    {
+      "type": "processes",
+      "source": "admin-console",
+      "target": "tenant-settings"
+    },
+    {
+      "type": "processes",
+      "source": "admin-console",
+      "target": "user-accounts"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "customer-system",
+      "target": "tenant-api-key"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "gitlab-ci",
+      "target": "artifact-registry-push-key"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "argo-cd",
+      "target": "argo-repository-token"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "ingest-api",
+      "target": "rabbitmq-shared-user"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "event-writer",
+      "target": "rabbitmq-shared-user"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "report-scheduler",
+      "target": "rabbitmq-shared-user"
+    },
+    {
+      "type": "manages",
+      "source": "argo-cd",
+      "target": "dashboard-app"
+    },
+    {
+      "type": "manages",
+      "source": "argo-cd",
+      "target": "ingest-api"
+    },
+    {
+      "type": "manages",
+      "source": "argo-cd",
+      "target": "query-service"
+    },
+    {
+      "type": "manages",
+      "source": "argo-cd",
+      "target": "admin-console"
+    },
+    {
+      "type": "manages",
+      "source": "argo-cd",
+      "target": "event-writer"
+    },
+    {
+      "type": "manages",
+      "source": "argo-cd",
+      "target": "report-scheduler"
+    },
+    {
+      "type": "manages",
+      "source": "argo-cd",
+      "target": "report-worker"
+    },
+    {
+      "type": "manages",
+      "source": "gitlab-ci",
+      "target": "dashboard-app"
+    },
+    {
+      "type": "manages",
+      "source": "gitlab-ci",
+      "target": "ingest-api"
+    },
+    {
+      "type": "manages",
+      "source": "gitlab-ci",
+      "target": "query-service"
+    },
+    {
+      "type": "manages",
+      "source": "gitlab-ci",
+      "target": "admin-console"
+    },
+    {
+      "type": "manages",
+      "source": "gitlab-ci",
+      "target": "event-writer"
+    },
+    {
+      "type": "manages",
+      "source": "gitlab-ci",
+      "target": "report-scheduler"
+    },
+    {
+      "type": "manages",
+      "source": "gitlab-ci",
+      "target": "report-worker"
+    },
+    {
+      "type": "manages",
+      "source": "platform-engineers",
+      "target": "ingress-controller"
+    },
+    {
+      "type": "manages",
+      "source": "platform-engineers",
+      "target": "analytics-database"
+    },
+    {
+      "type": "manages",
+      "source": "platform-engineers",
+      "target": "export-store"
+    },
+    {
+      "type": "manages",
+      "source": "platform-engineers",
+      "target": "cloud-logging"
+    },
+    {
+      "type": "has_permission",
+      "source": "support-engineer",
+      "target": "admin-console"
+    },
+    {
+      "type": "depends_on",
+      "source": "dashboard-app",
+      "target": "query-service"
+    },
+    {
+      "type": "depends_on",
+      "source": "query-service",
+      "target": "analytics-database"
+    },
+    {
+      "type": "depends_on",
+      "source": "event-writer",
+      "target": "analytics-database"
+    },
+    {
+      "type": "depends_on",
+      "source": "event-writer",
+      "target": "event-queue"
+    },
+    {
+      "type": "depends_on",
+      "source": "ingest-api",
+      "target": "event-queue"
+    },
+    {
+      "type": "depends_on",
+      "source": "report-scheduler",
+      "target": "event-queue"
+    },
+    {
+      "type": "depends_on",
+      "source": "report-worker",
+      "target": "event-queue"
+    },
+    {
+      "type": "depends_on",
+      "source": "report-worker",
+      "target": "analytics-database"
+    },
+    {
+      "type": "depends_on",
+      "source": "report-worker",
+      "target": "export-store"
+    },
+    {
+      "type": "depends_on",
+      "source": "report-worker",
+      "target": "email-service"
+    },
+    {
+      "type": "depends_on",
+      "source": "admin-console",
+      "target": "analytics-database"
+    },
+    {
+      "type": "depends_on",
+      "source": "argo-cd",
+      "target": "binary-authorization"
+    },
+    {
+      "type": "depends_on",
+      "source": "argo-cd",
+      "target": "gitlab-deployment-repository"
+    },
+    {
+      "type": "depends_on",
+      "source": "gitlab-ci",
+      "target": "gitlab-application-repository"
+    },
+    {
+      "type": "depends_on",
+      "source": "gitlab-ci",
+      "target": "artifact-registry"
+    },
+    {
+      "type": "depends_on",
+      "source": "customer-user",
+      "target": "customer-identity-provider"
+    },
+    {
+      "type": "protected_by",
+      "source": "ingress-controller",
+      "target": "cloud-armor"
+    },
+    {
+      "type": "logs_to",
+      "source": "ingest-api",
+      "target": "cloud-logging"
+    },
+    {
+      "type": "logs_to",
+      "source": "dashboard-app",
+      "target": "cloud-logging"
+    },
+    {
+      "type": "logs_to",
+      "source": "query-service",
+      "target": "cloud-logging"
+    },
+    {
+      "type": "logs_to",
+      "source": "admin-console",
+      "target": "cloud-logging"
+    }
+  ],
+  "call_facts": {
+    "customer-system~ingest-api": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Customer system | Ingest API | sales events | TLS | API key | fine grained | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Customer system | Ingest API | sales events | TLS | API key | fine grained | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Customer system | Ingest API | sales events | TLS | API key | fine grained | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "ingress-controller~query-service": {
+      "authentication": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "note": "read from a picture: connections table leaves caller check blank for Ingress controller -> Query service"
+        }
+      }
+    },
+    "ingest-api~event-queue": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Ingest API | Event queue | sales events | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Ingest API | Event queue | sales events | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Ingest API | Event queue | sales events | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "report-scheduler~event-queue": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Report scheduler | Event queue | report jobs | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Report scheduler | Event queue | report jobs | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Report scheduler | Event queue | report jobs | not encrypted | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "event-writer~analytics-database": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Event writer | Analytics database | sales events | TLS | password | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Event writer | Analytics database | sales events | TLS | password | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "query-service~analytics-database": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Query service | Analytics database | queries | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Query service | Analytics database | queries | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Query service | Analytics database | queries | TLS | password | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "report-worker~email-service": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Report worker | Email service | report links | TLS | API key | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Report worker | Email service | report links | TLS | API key | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "customer-user~dashboard-app": {
+      "authentication": {
+        "value": "token",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Customer user | Dashboard app | dashboards and filters | TLS | token | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "coarse",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Customer user | Dashboard app | dashboards and filters | TLS | token | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Customer user | Dashboard app | dashboards and filters | TLS | token | by role | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "support-engineer~admin-console": {
+      "authentication": {
+        "value": "sso_mfa",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Support engineer | Admin console | tenant settings | TLS | SSO with MFA | anything | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Support engineer | Admin console | tenant settings | TLS | SSO with MFA | anything | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "short_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Support engineer | Admin console | tenant settings | TLS | SSO with MFA | anything | short-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "report-worker~export-store": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Report worker | Export store | report exports | TLS | cloud IAM | | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    }
+  },
+  "sources": [
+    {
+      "files": [
+        "architecture.md"
+      ],
+      "unused": [
+        "Tenant analytics is a B2B SaaS product for retail chains.",
+        "Each customer company is a tenant.",
+        "A leak of one tenant's data to another would end contracts and break confidentiality clauses.",
+        "We expect attacks from outsiders, and from a user of one tenant who tries to read another tenant's data.",
+        "Customer users sign in to the dashboard app through their own company identity provider with OIDC.",
+        "Customers who have no identity provider sign in with a password.",
+        "Customer systems send events to the ingest API with a tenant API key.",
+        "Support engineers can act as any tenant user in the admin console.",
+        "The ingress controller routes requests to the dashboard app, the ingest API, the query service and the admin console.",
+        "The ingest API checks the tenant API key and publishes events to the event queue.",
+        "The report worker takes the tenant ID from the report job message.",
+        "All tenants share one database and one schema.",
+        "Each row has a tenant ID column.",
+        "The analytics database is Cloud SQL for PostgreSQL with a private address.",
+        "GitLab CI builds the images, runs the tests and scans images and dependencies.",
+        "GitLab CI signs the images and pushes them to Artifact Registry.",
+        "Binary Authorization refuses images that are not signed.",
+        "Report emails hold a signed link to the export, valid for 30 days.",
+        "The node service account has write access to the export store.",
+        "Logs go to Cloud Logging and are kept for 30 days.",
+        "Admin console actions are written as security events, but impersonation is not recorded.",
+        "A separate database for large tenants is planned."
+      ],
+      "unplaced": []
+    }
+  ],
+  "changes": [
+    {
+      "trigger": "design",
+      "reason": "accepted a draft by thinker",
+      "by": "example build",
+      "at": "2026-12-25"
+    }
+  ]
+}

@@ -1,0 +1,977 @@
+{
+  "schema_version": "0.1.0",
+  "review": {
+    "id": "booking-app",
+    "name": "Home repair booking",
+    "private": false
+  },
+  "objectives": {
+    "business_purpose": "Households book a repair visit through a web app and technicians see their jobs for the day through a mobile app. One company runs it for its own customers, in the EU, under GDPR."
+  },
+  "boundaries": [
+    {
+      "id": "internet",
+      "type": "internet",
+      "name": "Internet"
+    },
+    {
+      "id": "corporate",
+      "type": "corporate",
+      "name": "Company (staff)"
+    },
+    {
+      "id": "aws-account",
+      "type": "account",
+      "name": "AWS account",
+      "facts": {
+        "admin_mfa": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Two engineers have administrator access to the AWS account through single sign-on with MFA."
+          }
+        },
+        "audit_trail": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "CloudTrail is enabled for the account."
+          }
+        }
+      }
+    },
+    {
+      "id": "vpc",
+      "type": "vpc",
+      "name": "VPC",
+      "parent": "aws-account"
+    },
+    {
+      "id": "public-subnet",
+      "type": "subnet",
+      "name": "Public subnet",
+      "parent": "vpc",
+      "facts": {
+        "internet_route": {
+          "value": "yes",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The public subnet has a route to the internet."
+          }
+        }
+      }
+    },
+    {
+      "id": "private-subnet",
+      "type": "subnet",
+      "name": "Private subnet",
+      "parent": "vpc",
+      "facts": {
+        "internet_route": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The private subnet and the data subnet have no route to the internet."
+          }
+        }
+      }
+    },
+    {
+      "id": "data-subnet",
+      "type": "subnet",
+      "name": "Data subnet",
+      "parent": "vpc",
+      "facts": {
+        "internet_route": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The private subnet and the data subnet have no route to the internet."
+          }
+        }
+      }
+    }
+  ],
+  "elements": [
+    {
+      "id": "customer",
+      "class": "actor",
+      "name": "Customer",
+      "boundary": "internet",
+      "facts": {
+        "credential_strength": {
+          "value": "password",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Customers use a web app and sign in with a password."
+          }
+        }
+      }
+    },
+    {
+      "id": "technician",
+      "class": "actor",
+      "name": "Technician",
+      "boundary": "internet",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Technicians use a mobile app and sign in with a password and a second factor."
+          }
+        }
+      }
+    },
+    {
+      "id": "support-staff",
+      "class": "actor",
+      "name": "Support staff",
+      "boundary": "corporate"
+    },
+    {
+      "id": "developers",
+      "class": "actor",
+      "name": "Developers",
+      "boundary": "corporate"
+    },
+    {
+      "id": "team-lead",
+      "class": "actor",
+      "name": "Team lead",
+      "boundary": "corporate"
+    },
+    {
+      "id": "aws-administrators",
+      "class": "actor",
+      "name": "AWS account administrators (two engineers)",
+      "boundary": "corporate"
+    },
+    {
+      "id": "company-sso",
+      "class": "security_service",
+      "name": "Company single sign-on",
+      "boundary": "corporate",
+      "component_types": [
+        "identity"
+      ],
+      "facts": {
+        "mfa": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Support staff sign in through the company single sign-on with MFA."
+          }
+        }
+      }
+    },
+    {
+      "id": "web-app",
+      "class": "compute",
+      "name": "Web app",
+      "boundary": "aws-account",
+      "component_types": [
+        "web_app_hosting"
+      ]
+    },
+    {
+      "id": "technician-app",
+      "class": "compute",
+      "name": "Technician app",
+      "boundary": "aws-account"
+    },
+    {
+      "id": "waf",
+      "class": "network",
+      "name": "AWS WAF",
+      "boundary": "public-subnet",
+      "component_types": [
+        "firewall_waf"
+      ],
+      "service": "aws:waf",
+      "facts": {
+        "waf_mode": {
+          "value": "detect",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "AWS WAF runs in detection mode."
+          }
+        }
+      }
+    },
+    {
+      "id": "load-balancer",
+      "class": "network",
+      "name": "Application Load Balancer",
+      "boundary": "public-subnet",
+      "component_types": [
+        "load_balancer"
+      ],
+      "service": "aws:alb",
+      "facts": {
+        "reachable_from": {
+          "value": "internet",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Only the load balancer is reachable from the internet."
+          }
+        }
+      }
+    },
+    {
+      "id": "booking-api",
+      "class": "compute",
+      "name": "Booking API",
+      "boundary": "private-subnet",
+      "component_types": [
+        "container_platform"
+      ],
+      "service": "aws:ecs",
+      "facts": {
+        "secrets_handling": {
+          "value": "secrets_manager",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Booking API | yes | no | secrets manager | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Booking API | yes | no | secrets manager | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "rate_limiting": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Booking API | yes | no | secrets manager | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Booking API | yes | no | secrets manager | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Booking API | yes | no | secrets manager | scanned | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "notification-worker",
+      "class": "compute",
+      "name": "Notification worker",
+      "boundary": "aws-account",
+      "component_types": [
+        "serverless_function"
+      ],
+      "service": "aws:lambda",
+      "facts": {
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Notification worker | | | | scanned | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "bookings-database",
+      "class": "data_store",
+      "name": "Bookings database (Amazon RDS for PostgreSQL)",
+      "boundary": "data-subnet",
+      "component_types": [
+        "relational_db"
+      ],
+      "service": "aws:rds",
+      "facts": {
+        "network_restriction": {
+          "value": "network",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The private subnet and the data subnet have no route to the internet."
+          }
+        },
+        "encryption_at_rest": {
+          "value": "customer_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Bookings database | customer key | no | enabled |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Bookings database | customer key | no | enabled |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "backup": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Bookings database | customer key | no | enabled |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "photo-store",
+      "class": "data_store",
+      "name": "Photo store (Amazon S3 bucket)",
+      "boundary": "aws-account",
+      "component_types": [
+        "object_storage"
+      ],
+      "service": "aws:s3",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Photo store | provider key | no | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Photo store | provider key | no | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "job-queue",
+      "class": "integration",
+      "name": "Job queue (Amazon SQS)",
+      "boundary": "aws-account",
+      "component_types": [
+        "messaging"
+      ],
+      "service": "aws:sqs"
+    },
+    {
+      "id": "secrets-manager",
+      "class": "security_service",
+      "name": "AWS Secrets Manager",
+      "boundary": "aws-account",
+      "component_types": [
+        "secrets_keys"
+      ],
+      "service": "aws:secrets-manager"
+    },
+    {
+      "id": "cloudtrail",
+      "class": "security_service",
+      "name": "AWS CloudTrail",
+      "boundary": "aws-account",
+      "component_types": [
+        "logging_monitoring"
+      ],
+      "service": "aws:cloudtrail"
+    },
+    {
+      "id": "email-service",
+      "class": "external_system",
+      "name": "Email service (SaaS)",
+      "boundary": "internet"
+    },
+    {
+      "id": "github-repository",
+      "class": "external_system",
+      "name": "GitHub repository",
+      "boundary": "internet",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "github-actions-build",
+      "class": "compute",
+      "name": "GitHub Actions build and unit tests",
+      "boundary": "internet",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "dependency-scan",
+      "class": "compute",
+      "name": "Dependency scan",
+      "boundary": "internet",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "ecr-image-registry",
+      "class": "compute",
+      "name": "Amazon ECR image registry",
+      "boundary": "aws-account",
+      "component_types": [
+        "container_registry"
+      ],
+      "service": "aws:ecr"
+    },
+    {
+      "id": "github-actions-deploy",
+      "class": "compute",
+      "name": "GitHub Actions deploy job",
+      "boundary": "internet",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "aws-deploy-key",
+      "class": "identity",
+      "name": "AWS deploy access key",
+      "boundary": "aws-account",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| AWS deploy access key | GitHub Actions deploy job | long-lived | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    }
+  ],
+  "data_assets": [
+    {
+      "id": "bookings-data",
+      "name": "Bookings (names, addresses, phone numbers)",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Bookings hold names, addresses and phone numbers. They are confidential personal data, stored in the bookings database."
+          }
+        },
+        "categories": {
+          "value": [
+            "personal"
+          ],
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "They are confidential personal data, stored in the bookings database."
+          }
+        }
+      }
+    },
+    {
+      "id": "job-photos",
+      "name": "Job photos",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Job photos are confidential and are stored in the photo store."
+          }
+        }
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "flow-customer-webapp",
+      "source": "customer",
+      "target": "web-app",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "books a repair visit"
+    },
+    {
+      "id": "flow-support-webapp",
+      "source": "support-staff",
+      "target": "web-app",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "supports customers"
+    },
+    {
+      "id": "flow-technician-app",
+      "source": "technician",
+      "target": "technician-app",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "sees the day's jobs"
+    },
+    {
+      "id": "flow-webapp-api",
+      "source": "web-app",
+      "target": "booking-api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "REST",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Web app | Booking API | bookings and photos | TLS | token | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "flow-technicianapp-api",
+      "source": "technician-app",
+      "target": "booking-api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "REST",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Technician app | Booking API | jobs and photos | TLS | token | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "flow-waf-lb",
+      "source": "waf",
+      "target": "load-balancer",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "filtered requests"
+    },
+    {
+      "id": "flow-lb-api",
+      "source": "load-balancer",
+      "target": "booking-api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "requests",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Load balancer | Booking API | requests | plain HTTP | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "flow-api-db",
+      "source": "booking-api",
+      "target": "bookings-database",
+      "data": [],
+      "type": "request",
+      "data_direction": "both",
+      "label": "reads and writes bookings"
+    },
+    {
+      "id": "flow-api-photo",
+      "source": "booking-api",
+      "target": "photo-store",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "stores photos"
+    },
+    {
+      "id": "flow-api-queue",
+      "source": "booking-api",
+      "target": "job-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "publishes jobs"
+    },
+    {
+      "id": "flow-worker-queue",
+      "source": "notification-worker",
+      "target": "job-queue",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "consumes jobs"
+    },
+    {
+      "id": "flow-worker-email",
+      "source": "notification-worker",
+      "target": "email-service",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "sends confirmations",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Notification worker | Email service | confirmations | TLS | API key | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "flow-api-secrets",
+      "source": "booking-api",
+      "target": "secrets-manager",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "reads database password"
+    },
+    {
+      "id": "flow-developers-repo",
+      "source": "developers",
+      "target": "github-repository",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "pull request"
+    },
+    {
+      "id": "flow-repo-build",
+      "source": "github-repository",
+      "target": "github-actions-build",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "build and unit tests"
+    },
+    {
+      "id": "flow-build-scan",
+      "source": "github-actions-build",
+      "target": "dependency-scan",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "dependency scan"
+    },
+    {
+      "id": "flow-scan-ecr",
+      "source": "dependency-scan",
+      "target": "ecr-image-registry",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "container image"
+    },
+    {
+      "id": "flow-ecr-deploy",
+      "source": "ecr-image-registry",
+      "target": "github-actions-deploy",
+      "data": [],
+      "type": "request",
+      "data_direction": "target_to_source",
+      "label": "image for deployment"
+    },
+    {
+      "id": "flow-lead-deploy",
+      "source": "team-lead",
+      "target": "github-actions-deploy",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "approves release"
+    },
+    {
+      "id": "flow-deploy-api",
+      "source": "github-actions-deploy",
+      "target": "booking-api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "deploys the application"
+    },
+    {
+      "id": "flow-deploy-worker",
+      "source": "github-actions-deploy",
+      "target": "notification-worker",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "deploys the application"
+    }
+  ],
+  "relations": [
+    {
+      "type": "stores",
+      "source": "booking-api",
+      "target": "bookings-data"
+    },
+    {
+      "type": "stores",
+      "source": "booking-api",
+      "target": "job-photos"
+    },
+    {
+      "type": "processes",
+      "source": "booking-api",
+      "target": "bookings-data"
+    },
+    {
+      "type": "processes",
+      "source": "booking-api",
+      "target": "job-photos"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "support-staff",
+      "target": "company-sso"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "aws-administrators",
+      "target": "company-sso"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "github-actions-deploy",
+      "target": "aws-deploy-key"
+    },
+    {
+      "type": "manages",
+      "source": "github-actions-deploy",
+      "target": "booking-api"
+    },
+    {
+      "type": "manages",
+      "source": "github-actions-deploy",
+      "target": "notification-worker"
+    },
+    {
+      "type": "manages",
+      "source": "aws-administrators",
+      "target": "booking-api"
+    },
+    {
+      "type": "manages",
+      "source": "aws-administrators",
+      "target": "notification-worker"
+    },
+    {
+      "type": "manages",
+      "source": "aws-administrators",
+      "target": "bookings-database"
+    },
+    {
+      "type": "manages",
+      "source": "aws-administrators",
+      "target": "photo-store"
+    },
+    {
+      "type": "manages",
+      "source": "aws-administrators",
+      "target": "job-queue"
+    },
+    {
+      "type": "depends_on",
+      "source": "web-app",
+      "target": "booking-api"
+    },
+    {
+      "type": "depends_on",
+      "source": "technician-app",
+      "target": "booking-api"
+    },
+    {
+      "type": "depends_on",
+      "source": "booking-api",
+      "target": "secrets-manager"
+    },
+    {
+      "type": "depends_on",
+      "source": "booking-api",
+      "target": "job-queue"
+    },
+    {
+      "type": "depends_on",
+      "source": "notification-worker",
+      "target": "job-queue"
+    },
+    {
+      "type": "depends_on",
+      "source": "notification-worker",
+      "target": "email-service"
+    },
+    {
+      "type": "depends_on",
+      "source": "github-actions-build",
+      "target": "github-repository"
+    },
+    {
+      "type": "depends_on",
+      "source": "github-actions-deploy",
+      "target": "ecr-image-registry"
+    },
+    {
+      "type": "protected_by",
+      "source": "load-balancer",
+      "target": "waf"
+    }
+  ],
+  "call_facts": {
+    "github-actions-deploy~booking-api": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "note": "read from a picture: the CI/CD diagram shows an arrow from the GitHub Actions deploy job to Booking API (Amazon ECS) labelled long-lived AWS access key"
+        }
+      }
+    },
+    "github-actions-deploy~notification-worker": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "note": "read from a picture: the CI/CD diagram shows an arrow from the GitHub Actions deploy job, which uses the long-lived AWS access key, to Notification worker (AWS Lambda)"
+        }
+      }
+    },
+    "web-app~booking-api": {
+      "authentication": {
+        "value": "token",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Web app | Booking API | bookings and photos | TLS | token | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "technician-app~booking-api": {
+      "authentication": {
+        "value": "token",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Technician app | Booking API | jobs and photos | TLS | token | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "booking-api~bookings-database": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Booking API | Bookings database | bookings | | password | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "booking-api~job-queue": {
+      "authentication": {
+        "value": "cloud_iam",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Booking API | Job queue | jobs | | cloud IAM | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "notification-worker~email-service": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Notification worker | Email service | confirmations | TLS | API key | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    }
+  },
+  "sources": [
+    {
+      "files": [
+        "architecture.md"
+      ],
+      "unused": [
+        "The pipeline deploys with an AWS access key kept as a repository secret.",
+        "Container images are not signed.",
+        "The booking API keeps the database password in AWS Secrets Manager.",
+        "A restore of the bookings database has never been tested."
+      ],
+      "unplaced": []
+    }
+  ],
+  "changes": [
+    {
+      "trigger": "design",
+      "reason": "accepted a draft by thinker",
+      "by": "example build",
+      "at": "2026-12-25"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+flowchart LR
+    Internet(("Internet"))
+    Admin(["Platform engineers"])
+    subgraph Sub["Azure subscription"]
+        FD["Azure Front Door<br/>with WAF"]
+        AAD["Entra ID"]
+        subgraph VNet["Intake virtual network"]
+            subgraph ClusterSubnet["Cluster subnet"]
+                subgraph AKS["AKS cluster"]
+                    subgraph NS["Namespace intake"]
+                        Intake["Intake API"]
+                        Scanner["File scanner"]
+                        Processor["File processor"]
+                        Portal["Review portal"]
+                    end
+                end
+            end
+            subgraph EndpointSubnet["Endpoint subnet"]
+                PE["Private endpoints"]
+            end
+        end
+        AKSAPI["AKS API server<br/>public endpoint"]
+        Storage[("Storage account<br/>Upload store and Clean store")]
+        Bus[["Service Bus namespace<br/>Scan queue and Processing queue"]]
+        SQL[("Intake database<br/>Azure SQL Database")]
+        KV["Key Vault"]
+        LA["Log Analytics and Sentinel"]
+    end
+    subgraph DC["Company data centre"]
+        Claims["Claims system"]
+    end
+    Internet -->|"HTTPS"| FD --> Intake
+    FD --> Portal
+    Admin -->|"Entra ID"| AKSAPI --> AKS
+    PE --> Storage
+    PE --> Bus
+    PE --> KV
+    NS --> PE
+    NS --> SQL
+    Processor -->|"ExpressRoute, HTTP"| Claims
+    NS -.->|"logs"| LA
+    Portal -.->|"sign-in"| AAD

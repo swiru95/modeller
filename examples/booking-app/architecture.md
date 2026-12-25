@@ -43,32 +43,46 @@ AWS WAF runs in detection mode.
 
 Developers change the code through pull requests in the GitHub repository.
 GitHub Actions builds, tests and deploys the application.
-The pipeline deploys with a long-lived AWS access key kept as a repository secret.
+The pipeline deploys with an AWS access key kept as a repository secret.
 A team lead approves each release.
 Container images are not signed.
+
+| Credential | Used by | Lifetime | May do |
+|---|---|---|---|
+| AWS deploy access key | GitHub Actions deploy job | long-lived | |
 
 ## 5. Technical description
 
 ### Connections
 
-Customers reach the load balancer over TLS.
-Technicians reach the load balancer over TLS.
-Support staff reach the load balancer over TLS.
-The load balancer forwards to the booking API over plain HTTP.
-The booking API checks a token on every request from customers and technicians.
-The booking API connects to the bookings database with a password kept in AWS Secrets Manager.
-The notification worker authenticates to the email service with an API key.
+| From | To | What is sent | Encryption | How the receiver checks the caller | What the caller may do |
+|---|---|---|---|---|---|
+| Web app | Booking API | bookings and photos | TLS | token | |
+| Technician app | Booking API | jobs and photos | TLS | token | |
+| Load balancer | Booking API | requests | plain HTTP | | |
+| Booking API | Bookings database | bookings | | password | |
+| Booking API | Photo store | job photos | | | |
+| Booking API | Job queue | jobs | | cloud IAM | |
+| Notification worker | Job queue | jobs | | | |
+| Notification worker | Email service | confirmations | TLS | API key | |
+
+The booking API keeps the database password in AWS Secrets Manager.
 
 ### Data stores and queues
 
-The bookings database is encrypted with a customer managed KMS key.
-The bookings database is not publicly accessible. Automated backups are enabled, but a restore has never been tested.
-The photo store is encrypted with the default provider key, and public access is blocked.
+| Store | Encryption at rest | Public | Backup |
+|---|---|---|---|
+| Bookings database | customer key | no | enabled |
+| Photo store | provider key | no | |
+
+A restore of the bookings database has never been tested.
 
 ### Services and functions
 
-The booking API validates requests against a schema. It has no rate limiting.
-The booking API logs application errors only.
+| Service | Input validation | Rate limiting | Secrets | Images | Security logging |
+|---|---|---|---|---|---|
+| Booking API | yes | no | secrets manager | scanned | application logs |
+| Notification worker | | | | scanned | |
 
 ### Operations
 

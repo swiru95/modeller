@@ -1,0 +1,1294 @@
+{
+  "schema_version": "0.1.0",
+  "review": {
+    "id": "hr-onboarding",
+    "name": "HR onboarding workflow",
+    "private": false
+  },
+  "objectives": {
+    "business_purpose": "The onboarding workflow prepares the first day of each new employee. It collects documents from the new hire, creates their accounts and tells their manager and IT."
+  },
+  "boundaries": [
+    {
+      "id": "internet",
+      "type": "internet",
+      "name": "Internet"
+    },
+    {
+      "id": "m365_tenant",
+      "type": "tenant",
+      "name": "Microsoft 365 tenant"
+    },
+    {
+      "id": "hr_onboarding_site",
+      "type": "site",
+      "name": "HR onboarding site",
+      "parent": "m365_tenant"
+    },
+    {
+      "id": "azure_subscription",
+      "type": "account",
+      "name": "Azure subscription"
+    },
+    {
+      "id": "hr_supplier",
+      "type": "partner",
+      "name": "HR system supplier"
+    },
+    {
+      "id": "github",
+      "type": "partner",
+      "name": "GitHub"
+    }
+  ],
+  "elements": [
+    {
+      "id": "hr_staff",
+      "class": "actor",
+      "name": "HR staff",
+      "boundary": "m365_tenant",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "HR staff and hiring managers sign in with Entra ID and MFA."
+          }
+        }
+      }
+    },
+    {
+      "id": "hiring_manager",
+      "class": "actor",
+      "name": "Hiring manager",
+      "boundary": "m365_tenant",
+      "facts": {
+        "credential_strength": {
+          "value": "password_mfa",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "HR staff and hiring managers sign in with Entra ID and MFA."
+          }
+        }
+      }
+    },
+    {
+      "id": "new_hire",
+      "class": "actor",
+      "name": "New hire",
+      "boundary": "internet"
+    },
+    {
+      "id": "it_administrators",
+      "class": "actor",
+      "name": "IT administrators",
+      "boundary": "m365_tenant"
+    },
+    {
+      "id": "hr_power_users",
+      "class": "actor",
+      "name": "HR power users",
+      "boundary": "m365_tenant"
+    },
+    {
+      "id": "it_platform_team_member",
+      "class": "actor",
+      "name": "IT platform team member",
+      "boundary": "m365_tenant"
+    },
+    {
+      "id": "developers",
+      "class": "actor",
+      "name": "Developers",
+      "boundary": "m365_tenant"
+    },
+    {
+      "id": "github_federated_identity",
+      "class": "identity",
+      "name": "GitHub federated identity",
+      "boundary": "azure_subscription",
+      "facts": {
+        "privilege": {
+          "value": "least_privilege",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| GitHub federated identity | GitHub Actions deploy job | short-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "credential_type": {
+          "value": "short_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| GitHub federated identity | GitHub Actions deploy job | short-lived | least privilege |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "onboarding_flow_connection",
+      "class": "identity",
+      "name": "Onboarding flow connection",
+      "boundary": "m365_tenant",
+      "facts": {
+        "privilege": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow connection | Onboarding flow | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow connection | Onboarding flow | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "provisioning_app_secret",
+      "class": "identity",
+      "name": "Provisioning app secret",
+      "boundary": "azure_subscription",
+      "facts": {
+        "privilege": {
+          "value": "broad",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning app secret | Provisioning API | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning app secret | Provisioning API | long-lived | broad |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "hr_system_api_key",
+      "class": "identity",
+      "name": "HR system API key",
+      "boundary": "azure_subscription",
+      "facts": {
+        "credential_type": {
+          "value": "long_lived",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| HR system API key | Provisioning API | long-lived | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "hire_trigger",
+      "class": "compute",
+      "name": "Hire trigger",
+      "boundary": "azure_subscription",
+      "service": "azure:logic_apps",
+      "facts": {
+        "input_validation": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Hire trigger | no | no | no | | no secrets | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "rate_limiting": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Hire trigger | no | no | no | | no secrets | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Hire trigger | no | no | no | | no secrets | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "no_secrets",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Hire trigger | no | no | no | | no secrets | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Hire trigger | no | no | no | | no secrets | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "application",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Hire trigger | no | no | no | | no secrets | | none | application logs |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "onboarding_flow",
+      "class": "compute",
+      "name": "Onboarding flow",
+      "boundary": "m365_tenant",
+      "service": "microsoft:power_automate",
+      "facts": {
+        "input_validation": {
+          "value": "partial",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow | partial | | no | | no secrets | | none | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow | partial | | no | | no secrets | | none | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "no_secrets",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow | partial | | no | | no secrets | | none | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow | partial | | no | | no secrets | | none | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "provisioning_api",
+      "class": "compute",
+      "name": "Provisioning API",
+      "boundary": "azure_subscription",
+      "component_types": [
+        "web_app_hosting"
+      ],
+      "service": "azure:app_service",
+      "facts": {
+        "workload_identity": {
+          "value": "broad_role",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | yes | yes | idempotent | | environment variables | broad role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "input_validation": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | yes | yes | idempotent | | environment variables | broad role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "rate_limiting": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | yes | yes | idempotent | | environment variables | broad role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "replay_protection": {
+          "value": "idempotent",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | yes | yes | idempotent | | environment variables | broad role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "secrets_handling": {
+          "value": "in_code_or_env",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | yes | yes | idempotent | | environment variables | broad role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "image_assurance": {
+          "value": "scanned",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | yes | yes | idempotent | | environment variables | broad role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "security_logging": {
+          "value": "security_events",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | yes | yes | idempotent | | environment variables | broad role | scanned | security events |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "github_actions_build",
+      "class": "compute",
+      "name": "GitHub Actions build",
+      "boundary": "github",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "github_actions_deploy",
+      "class": "compute",
+      "name": "GitHub Actions deploy job",
+      "boundary": "github",
+      "component_types": [
+        "ci_cd"
+      ]
+    },
+    {
+      "id": "onboarding_list",
+      "class": "data_store",
+      "name": "Onboarding list",
+      "boundary": "hr_onboarding_site",
+      "service": "microsoft:sharepoint",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding list | provider key | no | callers only | | | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding list | provider key | no | callers only | | | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "callers_only",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding list | provider key | no | callers only | | | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding list | provider key | no | callers only | | | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "change_tracking": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding list | provider key | no | callers only | | | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "onboarding_document_library",
+      "class": "data_store",
+      "name": "Onboarding document library",
+      "boundary": "hr_onboarding_site",
+      "service": "microsoft:sharepoint",
+      "facts": {
+        "network_restriction": {
+          "value": "any",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding document library | provider key | yes | anyone | | no | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding document library | provider key | yes | anyone | | no | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "yes",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding document library | provider key | yes | anyone | | no | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "deletion_protection": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding document library | provider key | yes | anyone | | no | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding document library | provider key | yes | anyone | | no | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "change_tracking": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding document library | provider key | yes | anyone | | no | yes | yes |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "hr_teams_channel",
+      "class": "data_store",
+      "name": "HR Teams channel",
+      "boundary": "m365_tenant",
+      "service": "microsoft:teams",
+      "facts": {
+        "encryption_at_rest": {
+          "value": "provider_key",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| HR Teams channel | provider key | no | callers only | | | yes | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "public_access": {
+          "value": "no",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| HR Teams channel | provider key | no | callers only | | | yes | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "network_restriction": {
+          "value": "callers_only",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| HR Teams channel | provider key | no | callers only | | | yes | |",
+            "note": "from a table in architecture.md"
+          }
+        },
+        "access_logging": {
+          "value": "enabled",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| HR Teams channel | provider key | no | callers only | | | yes | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "github_repository",
+      "class": "data_store",
+      "name": "GitHub repository",
+      "boundary": "github"
+    },
+    {
+      "id": "hr_system",
+      "class": "external_system",
+      "name": "HR system",
+      "boundary": "hr_supplier",
+      "facts": {
+        "assurance": {
+          "value": "certified",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Its supplier has an ISO 27001 certificate."
+          }
+        }
+      }
+    },
+    {
+      "id": "entra_id",
+      "class": "security_service",
+      "name": "Entra ID",
+      "boundary": "m365_tenant",
+      "component_types": [
+        "identity"
+      ],
+      "service": "microsoft:entra_id",
+      "facts": {
+        "mfa": {
+          "value": "enforced",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Conditional Access requires MFA and a managed device for HR staff."
+          }
+        }
+      }
+    },
+    {
+      "id": "microsoft_purview_audit",
+      "class": "security_service",
+      "name": "Microsoft Purview audit",
+      "boundary": "m365_tenant",
+      "component_types": [
+        "logging_monitoring"
+      ],
+      "service": "microsoft:purview_audit"
+    },
+    {
+      "id": "public_endpoints",
+      "class": "network",
+      "name": "Public endpoints",
+      "boundary": "internet",
+      "facts": {
+        "reachable_from": {
+          "value": "internet",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "The provisioning API and the hire trigger URL are reachable from the internet."
+          }
+        },
+        "waf_mode": {
+          "value": "none",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "There is no WAF in front of either."
+          }
+        }
+      }
+    }
+  ],
+  "data_assets": [
+    {
+      "id": "onboarding_records",
+      "name": "Onboarding records",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Onboarding records hold name, start date, role, home address and bank details. They are confidential personal data."
+          }
+        },
+        "categories": {
+          "value": [
+            "personal"
+          ],
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Onboarding records hold name, start date, role, home address and bank details. They are confidential personal data."
+          }
+        },
+        "availability_need": {
+          "value": "high",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Onboarding records are kept in the onboarding list. The business need is high."
+          }
+        }
+      }
+    },
+    {
+      "id": "identity_documents",
+      "name": "Identity documents",
+      "facts": {
+        "classification": {
+          "value": "regulated",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Identity documents are regulated personal data, stored in the onboarding document library."
+          }
+        },
+        "categories": {
+          "value": [
+            "personal"
+          ],
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Identity documents are regulated personal data, stored in the onboarding document library."
+          }
+        }
+      }
+    },
+    {
+      "id": "employment_contracts",
+      "name": "Employment contracts",
+      "facts": {
+        "classification": {
+          "value": "confidential",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Employment contracts are confidential personal data, stored in the onboarding document library."
+          }
+        },
+        "categories": {
+          "value": [
+            "personal"
+          ],
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "Employment contracts are confidential personal data, stored in the onboarding document library."
+          }
+        }
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "f1",
+      "source": "hr_system",
+      "target": "hire_trigger",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "offer signed",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| HR system | Hire trigger | new hire details | TLS | shared secret | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f2",
+      "source": "hire_trigger",
+      "target": "onboarding_list",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "creates onboarding record",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Hire trigger | Onboarding list | onboarding records | TLS | | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f3",
+      "source": "new_hire",
+      "target": "onboarding_document_library",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "uploads identity documents",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| New hire | Onboarding document library | identity documents | TLS | not at all | | |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f4",
+      "source": "onboarding_flow",
+      "target": "onboarding_document_library",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "creates upload folder, sharing link",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow | Onboarding document library | folders and sharing links | TLS | SSO with MFA | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f5",
+      "source": "onboarding_flow",
+      "target": "hr_teams_channel",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "posts new hire details",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow | HR Teams channel | new hire details | TLS | SSO with MFA | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f6",
+      "source": "onboarding_flow",
+      "target": "provisioning_api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "account requests",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Onboarding flow | Provisioning API | account requests | TLS | API key | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f7",
+      "source": "provisioning_api",
+      "target": "entra_id",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "creates user, adds groups",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | Entra ID | new users and group changes | TLS | shared secret | anything | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f8",
+      "source": "provisioning_api",
+      "target": "hr_system",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "writes account name",
+      "facts": {
+        "encryption_in_transit": {
+          "value": "tls",
+          "status": "inferred",
+          "source": "ai_extracted",
+          "evidence": {
+            "quote": "| Provisioning API | HR system | account names | TLS | API key | | long-lived |",
+            "note": "from a table in architecture.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "f9",
+      "source": "onboarding_flow",
+      "target": "new_hire",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "emails sharing link"
+    },
+    {
+      "id": "f10",
+      "source": "onboarding_list",
+      "target": "onboarding_flow",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "record created"
+    },
+    {
+      "id": "f11",
+      "source": "developers",
+      "target": "github_repository",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "pull request"
+    },
+    {
+      "id": "f12",
+      "source": "github_repository",
+      "target": "github_actions_build",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target"
+    },
+    {
+      "id": "f13",
+      "source": "github_actions_build",
+      "target": "github_actions_deploy",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target"
+    },
+    {
+      "id": "f14",
+      "source": "github_actions_deploy",
+      "target": "provisioning_api",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "federated identity, short-lived"
+    },
+    {
+      "id": "f15",
+      "source": "it_platform_team_member",
+      "target": "github_actions_deploy",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "approves deployment"
+    },
+    {
+      "id": "f16",
+      "source": "hr_power_users",
+      "target": "onboarding_flow",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "edit directly, no review"
+    },
+    {
+      "id": "f17",
+      "source": "hr_power_users",
+      "target": "hire_trigger",
+      "data": [],
+      "type": "request",
+      "data_direction": "source_to_target",
+      "label": "edit directly, no review"
+    }
+  ],
+  "relations": [
+    {
+      "type": "stores",
+      "source": "onboarding_list",
+      "target": "onboarding_records"
+    },
+    {
+      "type": "stores",
+      "source": "onboarding_document_library",
+      "target": "identity_documents"
+    },
+    {
+      "type": "stores",
+      "source": "onboarding_document_library",
+      "target": "employment_contracts"
+    },
+    {
+      "type": "processes",
+      "source": "hire_trigger",
+      "target": "onboarding_records"
+    },
+    {
+      "type": "processes",
+      "source": "onboarding_flow",
+      "target": "onboarding_records"
+    },
+    {
+      "type": "processes",
+      "source": "provisioning_api",
+      "target": "onboarding_records"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "onboarding_flow",
+      "target": "onboarding_flow_connection"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "provisioning_api",
+      "target": "provisioning_app_secret"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "provisioning_api",
+      "target": "hr_system_api_key"
+    },
+    {
+      "type": "authenticates_as",
+      "source": "github_actions_deploy",
+      "target": "github_federated_identity"
+    },
+    {
+      "type": "manages",
+      "source": "github_actions_deploy",
+      "target": "provisioning_api"
+    },
+    {
+      "type": "manages",
+      "source": "hr_power_users",
+      "target": "onboarding_flow"
+    },
+    {
+      "type": "manages",
+      "source": "hr_power_users",
+      "target": "hire_trigger"
+    },
+    {
+      "type": "manages",
+      "source": "it_administrators",
+      "target": "entra_id"
+    },
+    {
+      "type": "logs_to",
+      "source": "onboarding_list",
+      "target": "microsoft_purview_audit"
+    },
+    {
+      "type": "logs_to",
+      "source": "onboarding_document_library",
+      "target": "microsoft_purview_audit"
+    },
+    {
+      "type": "logs_to",
+      "source": "hr_teams_channel",
+      "target": "microsoft_purview_audit"
+    },
+    {
+      "type": "logs_to",
+      "source": "entra_id",
+      "target": "microsoft_purview_audit"
+    },
+    {
+      "type": "protected_by",
+      "source": "hr_staff",
+      "target": "entra_id"
+    },
+    {
+      "type": "protected_by",
+      "source": "hiring_manager",
+      "target": "entra_id"
+    }
+  ],
+  "call_facts": {
+    "github_actions_deploy~provisioning_api": {
+      "authentication": {
+        "value": "token",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "GitHub Actions deploys with a federated identity, without a stored secret."
+        }
+      },
+      "authorisation": {
+        "value": "fine_grained",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "The federated identity may only deploy to the provisioning API app."
+        }
+      }
+    },
+    "hr_system~hire_trigger": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| HR system | Hire trigger | new hire details | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| HR system | Hire trigger | new hire details | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| HR system | Hire trigger | new hire details | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "new_hire~onboarding_document_library": {
+      "authentication": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| New hire | Onboarding document library | identity documents | TLS | not at all | | |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "onboarding_flow~onboarding_document_library": {
+      "authentication": {
+        "value": "sso_mfa",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | Onboarding document library | folders and sharing links | TLS | SSO with MFA | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | Onboarding document library | folders and sharing links | TLS | SSO with MFA | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | Onboarding document library | folders and sharing links | TLS | SSO with MFA | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "onboarding_flow~hr_teams_channel": {
+      "authentication": {
+        "value": "sso_mfa",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | HR Teams channel | new hire details | TLS | SSO with MFA | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | HR Teams channel | new hire details | TLS | SSO with MFA | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | HR Teams channel | new hire details | TLS | SSO with MFA | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "onboarding_flow~provisioning_api": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | Provisioning API | account requests | TLS | API key | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | Provisioning API | account requests | TLS | API key | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Onboarding flow | Provisioning API | account requests | TLS | API key | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "provisioning_api~entra_id": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Provisioning API | Entra ID | new users and group changes | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "authorisation": {
+        "value": "none",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Provisioning API | Entra ID | new users and group changes | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Provisioning API | Entra ID | new users and group changes | TLS | shared secret | anything | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    },
+    "provisioning_api~hr_system": {
+      "authentication": {
+        "value": "shared_secret",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Provisioning API | HR system | account names | TLS | API key | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      },
+      "credential_lifetime": {
+        "value": "long_lived",
+        "status": "inferred",
+        "source": "ai_extracted",
+        "evidence": {
+          "quote": "| Provisioning API | HR system | account names | TLS | API key | | long-lived |",
+          "note": "from a table in architecture.md"
+        }
+      }
+    }
+  },
+  "sources": [
+    {
+      "files": [
+        "architecture.md"
+      ],
+      "unused": [
+        "A changed record could create an account with the wrong access, or pay salary to the wrong account.",
+        "They receive a sharing link to an upload folder by email and do not sign in.",
+        "The HR system calls the hire trigger when an offer is signed.",
+        "The hire trigger is a Logic App with an HTTP trigger.",
+        "The provisioning API creates the user in Entra ID, adds groups by role and writes the account name back to the HR system.",
+        "SharePoint, Teams, Power Automate and Entra ID run in the company Microsoft 365 tenant.",
+        "The provisioning app has the Microsoft Graph permission to read and write the whole directory.",
+        "The upload folders are never deleted after the first day.",
+        "The provisioning API chooses groups from the role field in the onboarding record.",
+        "Two IT administrators manage Entra ID and the Azure subscription with Privileged Identity Management.",
+        "Microsoft Purview audit is on for SharePoint, Teams and Entra ID.",
+        "Audit logs are kept for 180 days.",
+        "Nobody reviews the audit logs unless there is an incident."
+      ],
+      "unplaced": []
+    }
+  ],
+  "changes": [
+    {
+      "trigger": "design",
+      "reason": "accepted a draft by thinker",
+      "by": "example build",
+      "at": "2026-12-25"
+    }
+  ]
+}

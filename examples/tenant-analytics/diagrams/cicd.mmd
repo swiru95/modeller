@@ -1,0 +1,20 @@
+flowchart LR
+    Dev(["Developers"])
+    Reviewer(["Reviewer"])
+    RM(["Release manager"])
+    Repo["GitLab application repository<br/>protected main branch"]
+    CI["GitLab CI<br/>build, tests, image and dependency scan"]
+    Sign["GitLab CI<br/>sign image"]
+    AR[("Artifact Registry")]
+    DeployRepo["GitLab deployment repository"]
+    Argo["Argo CD<br/>in the cluster"]
+    BinAuth["Binary Authorization"]
+    GKE["GKE cluster"]
+    Dev -->|"merge request"| Repo
+    Reviewer -->|"approves"| Repo
+    Repo --> CI --> Sign -->|"push key"| AR
+    Dev -->|"merge request"| DeployRepo
+    RM -->|"approves"| DeployRepo
+    DeployRepo -->|"repository token"| Argo
+    Argo --> BinAuth -->|"signed images only"| GKE
+    AR --> GKE

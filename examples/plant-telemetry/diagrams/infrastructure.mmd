@@ -1,0 +1,54 @@
+flowchart LR
+    Internet(("Internet"))
+    Vendor(["Machine vendor"])
+    Contractor(["Contractor laptop"])
+    subgraph Site["Packaging plant"]
+        FW["Plant firewall"]
+        subgraph Office["Office network"]
+            Desk["Office PCs"]
+        end
+        subgraph DMZ["Plant DMZ"]
+            Historian[("Historian database<br/>SQL Server 2012, out of support")]
+            Gateway["Plant gateway"]
+            Jump["Remote access jump host"]
+            Share[("Backup file share")]
+            VPNDev["Site VPN device"]
+        end
+        subgraph OT["OT network"]
+            subgraph Cabinet["Unlocked floor cabinets"]
+                Collector["Line collectors<br/>industrial PCs"]
+            end
+            PLC["PLCs"]
+            HMI["HMI panels"]
+        end
+    end
+    subgraph AWS["AWS account"]
+        subgraph VPC["Cloud VPC"]
+            VGW["AWS Site-to-Site VPN"]
+            subgraph PublicSubnet["Public subnet"]
+                ALB["Application Load Balancer"]
+            end
+            subgraph PrivateSubnet["Private subnet"]
+                IngestSvc["Telemetry ingest service<br/>Amazon ECS"]
+                Recipe["Recipe service<br/>Amazon ECS"]
+                Dash["Engineering dashboard<br/>Amazon ECS"]
+            end
+            RecipeDB[("Recipe store<br/>Amazon RDS")]
+        end
+        Kinesis[["Telemetry stream<br/>Amazon Kinesis Data Streams"]]
+        Loader["Lake loader<br/>Amazon Data Firehose"]
+        S3[("Data lake<br/>Amazon S3")]
+        Trail["AWS CloudTrail"]
+    end
+    Office --- FW
+    FW ---|"allows all traffic"| OT
+    FW --- DMZ
+    Vendor -->|"remote desktop"| Internet --> Jump
+    Contractor -->|"own laptop"| OT
+    Gateway --> VPNDev -->|"IPsec, pre-shared key"| VGW
+    VGW --> IngestSvc
+    Recipe --> VGW
+    Internet -->|"HTTPS"| ALB --> Dash
+    IngestSvc --> Kinesis --> Loader --> S3
+    Recipe --> RecipeDB
+    Historian -.->|"backups"| Share
