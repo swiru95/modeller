@@ -309,7 +309,7 @@ async function activate(context) {
     }
     const chosen = state.view.models.find((m) => m.name === name);
     if (!model && chosen && !chosen.selfHosted) {
-      const yes = await vscode.window.showWarningMessage(`Send this review to ${name}?`, { modal: true, detail: `It is a hosted model. The architecture, the threats${files.length ? ` and ${files.length} document(s)` : ''} leave your machine.` }, 'Send');
+      const yes = await vscode.window.showWarningMessage(`Send this review to ${name}?`, { modal: true, detail: `It is a hosted model. The architecture, the threats${files.length ? `, ${files.length} document(s) and the pictures they show` : ''} leave your machine.` }, 'Send');
       if (yes !== 'Send') return false;
     }
     const dir = state.dir;
@@ -325,6 +325,7 @@ async function activate(context) {
         if (!asked.ok) vscode.window.showErrorMessage(`Threat Model: ${asked.stderr.trim()}`);
         return false;
       }
+      for (const note of asked.stderr.split('\n').filter((line) => line.startsWith('note: '))) output.appendLine(note);
       if (!await change('ai-ingest', step, reply, `--model=${name}`, ...docs)) {
         keep = true;      // the call was made; do not throw its answer away
         output.appendLine(`The reply is kept in ${reply}`);

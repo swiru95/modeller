@@ -517,7 +517,7 @@ def _run_log(directory, task, record):
     (folder / name).write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def _file_reply(directory, task, reply, model, documents, cat, kb):
+def _file_reply(directory, task, reply, model, documents, material, cat, kb):
     """Check a model's reply and file it: proposals into the review, a decomposition into draft.json."""
     review = load(directory)          # read again: it may have changed while the model was thinking
     _, result = analyse(review, cat, kb, directory)
@@ -527,7 +527,7 @@ def _file_reply(directory, task, reply, model, documents, cat, kb):
     log = {"task": task, "model": model, "prompt": ai.PROMPT_VERSION, "at": today(),
            "documents": [pathlib.Path(d).name for d in documents]}
     if task == "decompose":
-        draft, dropped = ai.draft_from(data, cat, *ai.load_documents(documents))
+        draft, dropped = ai.draft_from(data, cat, *material)
         (pathlib.Path(directory) / "draft.json").write_text(json.dumps(
             {**log, "draft": draft, "dropped": dropped}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         _run_log(directory, task, {**log, "accepted": len(draft["elements"]), "dropped": dropped})
@@ -552,10 +552,16 @@ def _ai_command(args, review, cat, kb):
         raise ReviewError([f"unknown task {args.task}: {', '.join(ai.TASKS)}"])
     if args.command == "ai-ingest":
         text = pathlib.Path(args.reply).read_text(encoding="utf-8")
-        _file_reply(args.directory, args.task, text, args.model, args.doc, cat, kb)
+        _file_reply(args.directory, args.task, text, args.model, args.doc, ai.load_documents(args.doc), cat, kb)
         return
     _, result = analyse(review, cat, kb, args.directory)
-    system, user = ai.build_prompt(args.task, review, result, cat, *ai.load_documents(args.doc))
+    problems = []
+    texts, images = ai.load_documents(args.doc, problems)
+    for line in problems:
+        print(f"note: {line}", file=sys.stderr)
+    if images:
+        print(f"pictures read: {', '.join(name for name, _, _ in images)}", file=sys.stderr)
+    system, user = ai.build_prompt(args.task, review, result, cat, texts, images)
     if args.command == "ai-prompt":
         if ai.is_private(review, args.directory, args.doc):
             raise ReviewError(["the review is private: printing the prompt invites pasting it anywhere. "
@@ -569,14 +575,15 @@ def _ai_command(args, review, cat, kb):
     refused = ai.refusal(review, args.directory, entry, args.doc)
     if refused:
         raise ReviewError([f"{args.model} may not see this review: {refused}"])
-    reply = ai.call(entry, system, user, ai.load_documents(args.doc)[1])
+    reply = ai.call(entry, system, user, images)
     name = f"{args.model} ({entry.get('model', entry['kind'])})"
     if args.out:
         pathlib.Path(args.out).write_text(reply, encoding="utf-8")
         print(f"reply saved; file it with: ai-ingest {args.directory} {args.task} {args.out}")
         return
     try:
-        _file_reply(args.directory, args.task, reply, name, args.doc, cat, kb)
+        # checked against what the model was given, even if a file changed while it was thinking
+        _file_reply(args.directory, args.task, reply, name, args.doc, (texts, images), cat, kb)
     except ReviewError:
         _run_log(args.directory, args.task, {"task": args.task, "model": name, "at": today(), "rejected_reply": reply[:500000]})
         raise

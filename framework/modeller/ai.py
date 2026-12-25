@@ -20,12 +20,15 @@ import urllib.request
 
 from .graph import Graph, value_of
 from .model import ReviewError, check_references, check_schema
-from .process import today
+from .process import PLACEHOLDER_PURPOSE, today
 
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 TASKS = ("decompose", "threats", "mitigations", "challenge")
 TIMEOUT = 900
 TEXT_LIMIT, IMAGE_LIMIT, ITEM_LIMIT = 400_000, 5 * 1024 * 1024, 60
+PICTURE_LIMIT, PICTURES_TOTAL = 12, 20 * 1024 * 1024
+# ![text](path "title") and <img src="path">
+PICTURE = re.compile(r"""!\[(?P<alt>[^\]]*)\]\(\s*<?(?P<link>[^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<img\b[^>]*?\bsrc=["'](?P<src>[^"']+)["'][^>]*>""")
 TEXT_TYPES = (".md", ".txt", ".json", ".yaml", ".yml", ".tf", ".bicep", ".xml", ".drawio", ".mmd", ".csv")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 BUILT_IN = {name: {"kind": "claude", "model": name} for name in ("opus", "sonnet", "haiku")}
@@ -94,8 +97,45 @@ def refusal(review, directory, entry, documents=()):
 
 
 # ---------- documents ----------
-def load_documents(paths):
+def _pictures(document, body, images, problems):
+    """Follow a document's own picture links, and say in the text where each picture belongs.
+
+    Only image files inside the document's folder are read: a document from elsewhere must not be able to
+    name other files on this machine, and nothing is fetched from the network.
+    """
+    folder = document.parent.resolve()
+    seen = {name for name, _, _ in images}
+
+    def follow(match):
+        link, alt = match.group("link") or match.group("src"), (match.group("alt") or "").strip()
+        if re.match(r"(?i)^[a-z][a-z0-9+.-]+:|^//", link):
+            problems.append(f"{document.name}: {link[:80]} is not a local file, so it is not read")
+            return alt
+        path = (document.parent / urllib.parse.unquote(link)).resolve()
+        if not path.is_relative_to(folder):
+            problems.append(f"{document.name}: {link} is outside the document's folder, so it is not read")
+        elif path.suffix.lower() not in IMAGE_TYPES:
+            problems.append(f"{document.name}: {link} is not a picture a model can read ({', '.join(IMAGE_TYPES)})")
+        elif not path.is_file():
+            problems.append(f"{document.name}: {link} does not exist")
+        else:
+            name = path.relative_to(folder).as_posix()
+            if name not in seen:
+                data = path.read_bytes()
+                if len(data) > IMAGE_LIMIT:
+                    raise ReviewError([f"{name}: images up to 5 MB"])
+                seen.add(name)
+                images.append((name, IMAGE_TYPES[path.suffix.lower()], data))
+            return f"[picture {name}: {alt}]"
+        return alt
+
+    return PICTURE.sub(follow, body)
+
+
+def load_documents(paths, problems=None):
+    """(texts, images). Pictures a Markdown document links to come with it; what is left out goes into problems."""
     texts, images = [], []
+    problems = [] if problems is None else problems
     for given in paths:
         path = pathlib.Path(given)
         suffix = path.suffix.lower()
@@ -108,11 +148,16 @@ def load_documents(paths):
             images.append((path.name, IMAGE_TYPES[suffix], data))
         elif suffix in TEXT_TYPES:
             try:
-                texts.append((path.name, path.read_text(encoding="utf-8")))
+                body = path.read_text(encoding="utf-8")
             except UnicodeDecodeError as error:
                 raise ReviewError([f"{path.name}: not a text file"]) from error
+            if suffix == ".md":     # what a rendered page hides, such as a template's prompts, is not said about the system
+                body = _pictures(path, re.sub(r"(?s)<!--.*?-->", "", body), images, problems)
+            texts.append((path.name, body))
         else:
             raise ReviewError([f"{path.name}: give text ({', '.join(TEXT_TYPES)}) or an image; export other formats first"])
+    if len(images) > PICTURE_LIMIT or sum(len(d) for _, _, d in images) > PICTURES_TOTAL:
+        raise ReviewError([f"give at most {PICTURE_LIMIT} pictures, {PICTURES_TOTAL // 1024 // 1024} MB together"])
     if sum(len(t) for _, t in texts) > TEXT_LIMIT:
         raise ReviewError([f"the documents are longer than {TEXT_LIMIT} characters; split them"])
     return texts, images
@@ -152,20 +197,28 @@ def _context(review, result, cat):
     }
 
 
+def _safe(name):
+    """A file name as it may appear in a prompt."""
+    return re.sub(r'[<>"\x00-\x1f]', "_", name)[:120]
+
+
 def build_prompt(task, review, result, cat, texts, images):
     """(system, user). Images travel beside the user text."""
     if task not in TASKS:
         raise ReviewError([f"unknown task {task}: {', '.join(TASKS)}"])
-    documents = "".join(f'\n<document name="{name}">\n{body.replace("</document", "< /document")}\n</document>' for name, body in texts)
+    fenced = lambda body: re.sub(r"(?i)<(/?)(document|review)\b", r"< \1\2", body)
+    documents = "".join(f'\n<document name="{_safe(name)}">\n{fenced(body)}\n</document>' for name, body in texts)
     if images:
-        documents += f"\nAttached images: {', '.join(name for name, _, _ in images)}"
+        documents += f"\nAttached images: {', '.join(_safe(name) for name, _, _ in images)}"
     if task == "decompose":
         if not texts and not images:
             raise ReviewError(["decompose needs at least one document or diagram: --doc FILE"])
         properties = {kind: {name: d["values"] for name, d in cat["properties"][kind].items()}
                       for kind in cat["properties"] if kind != "objectives"}
-        ask = f"""Turn the material into the parts of a system.
-JSON: {{"boundaries":[{{"id","type","name","parent"}}],
+        ask = f"""Turn the material into the parts of a system. Text and pictures describe the same system: use both, and list
+a part that appears in several places once, under one id.
+JSON: {{"business_purpose":"one or two sentences on what the system is for, only if a document says it",
+"boundaries":[{{"id","type","name","parent"}}],
 "elements":[{{"id","class","name","boundary","component_types":[],"service","facts":{{}}}}],
 "data_assets":[{{"id","name","facts":{{}}}}],
 "flows":[{{"id","source","target","type","label","data":[],"data_direction"}}],
@@ -175,6 +228,8 @@ component_types: {_component_types()}. service looks like "aws:rds". flow type: 
 data_direction: source_to_target, target_to_source or both. relation types: stores, processes, authenticates_as, has_permission,
 manages, hosted_on, depends_on, part_of, protected_by, logs_to. A relation joins two elements; only stores and processes point
 at a data asset. Never point a relation at a boundary: the element's "boundary" already says where it is.
+A build and deployment pipeline is part of the system: its tools are elements of class compute with component_types ["ci_cd"],
+with a manages relation to each part they deploy. Whoever administers a part has a manages relation to it too.
 A fact is {{"value":..., "evidence":{{"quote":"the exact words from a document"}}}}; for something seen in an image use
 {{"evidence":{{"note":"what in the picture shows it"}}}}. Give a fact only when the material says it. Allowed properties and values
 by element class, flow, data_asset and boundary type: {json.dumps(properties, ensure_ascii=False)}"""
@@ -244,9 +299,10 @@ def call(entry, system, user, images=()):
         with tempfile.TemporaryDirectory() as empty:      # nothing to read, no project settings
             if not images:
                 return _run(argv, user, empty)
-            content = [{"type": "text", "text": user}] + [
-                {"type": "image", "source": {"type": "base64", "media_type": media, "data": base64.b64encode(data).decode()}}
-                for _, media, data in images]
+            content = [{"type": "text", "text": user}]
+            for name, media, data in images:
+                content += [{"type": "text", "text": f"Picture {_safe(name)}:"}, {"type": "image", "source": {
+                    "type": "base64", "media_type": media, "data": base64.b64encode(data).decode()}}]
             line = json.dumps({"type": "user", "message": {"role": "user", "content": content}})
             out = _run([*argv, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], line + "\n", empty)
         for row in reversed(out.splitlines()):
@@ -257,9 +313,12 @@ def call(entry, system, user, images=()):
             if message.get("type") == "result" and isinstance(message.get("result"), str):
                 return message["result"]
         raise ReviewError(["the model returned no result"])
-    content = user if not images else [{"type": "text", "text": user}] + [
-        {"type": "image_url", "image_url": {"url": f"data:{media};base64,{base64.b64encode(data).decode()}"}}
-        for _, media, data in images]
+    content = user
+    if images:
+        content = [{"type": "text", "text": user}]
+        for name, media, data in images:
+            content += [{"type": "text", "text": f"Picture {_safe(name)}:"}, {"type": "image_url", "image_url": {
+                "url": f"data:{media};base64,{base64.b64encode(data).decode()}"}}]
     return _chat(entry, system, content)
 
 
@@ -456,8 +515,8 @@ def draft_from(data, cat, texts, images):
             quote, note = _text(evidence.get("quote")), _text(evidence.get("note"))
             if quote and any(flat(quote) in body for body in material):
                 proof = {"quote": quote}
-            elif images and (note or quote):
-                proof = {"note": f"read from a picture: {note or quote}"}
+            elif images and note and not quote:     # words claimed to be quoted have to be in a document
+                proof = {"note": f"read from a picture: {note}"}
             else:
                 dropped.append(f"{owner}.{name}: the quoted words are not in any document")
                 continue
@@ -518,7 +577,9 @@ def draft_from(data, cat, texts, images):
             dropped.append(f"relation {item.get('type')!r} {item.get('source')!r} to {item.get('target')!r}: unknown type or end")
     if not elements:
         raise ReviewError(["nothing usable came out: " + ("; ".join(dropped[:5]) or "no elements")])
-    return {"boundaries": boundaries, "elements": elements, "data_assets": assets, "flows": flows, "relations": relations}, dropped
+    purpose = _text(data.get("business_purpose"))
+    return {"boundaries": boundaries, "elements": elements, "data_assets": assets, "flows": flows, "relations": relations,
+            **({"business_purpose": purpose} if purpose else {})}, dropped
 
 
 def _claims(item):
@@ -531,8 +592,10 @@ def _claims(item):
 
 
 def _what(item):
-    """What makes an object the same object for what was said and decided about it."""
-    return [item.get(k) for k in ("class", "type", "service", "source", "target")] + [sorted(item.get("component_types", []))]
+    """What makes an object the same object for what was said and decided about it. Ids are chosen by the drafting
+    model, so the same id alone proves nothing."""
+    return ([item.get(k) for k in ("class", "type", "service", "source", "target", "boundary", "parent")]
+            + [" ".join(str(item.get("name", "")).split()).casefold(), sorted(item.get("component_types", []))])
 
 
 def _changed(before, after):
@@ -549,14 +612,16 @@ def _outdated(facts, kind, cat):
 
 
 def _forget(out, before):
-    """Decisions and evidence about an object that left, or became something else, do not pass to the new one."""
+    """Decisions and evidence do not pass to something else: about a part that left they go, about one that changed they reopen."""
     after = {x["id"]: x for s in ("boundaries", "elements", "data_assets", "flows") for x in out[s]}
-    gone = _changed(before, after)
+    changed = _changed(before, after)
+    gone = {i for i in changed if i not in after}
     aimed = {f"proposed:{p['id']}": p.get("target", "") for p in out.get("proposals", [])}
+    about = lambda x: set(aimed.get(x["threat"], x["threat"].partition(":")[2]).split("~"))
     for section in ("decisions", "verifications"):
         if section in out:
-            out[section] = [x for x in out[section]
-                            if not gone & set(aimed.get(x["threat"], x["threat"].partition(":")[2]).split("~"))]
+            out[section] = [{**x, "stale": "the drawing was replaced and this part changed"} if changed & about(x) else x
+                            for x in out[section] if not gone & about(x)]
 
 
 def merge_draft(review, draft, cat, replace=False):
@@ -567,6 +632,7 @@ def merge_draft(review, draft, cat, replace=False):
     out = json.loads(json.dumps(review))
     kept = []
     sections = ("boundaries", "elements", "data_assets", "flows")
+    purpose = draft.get("business_purpose") if isinstance(draft, dict) else None
     try:
         draft = {**{s: [_claims(x) for x in draft[s]] for s in sections},
                  "relations": [{k: r[k] for k in ("type", "source", "target")} for r in draft["relations"]]}
@@ -603,6 +669,9 @@ def merge_draft(review, draft, cat, replace=False):
                     used.add(item["id"])
         have = {(r["type"], r["source"], r["target"]) for r in out["relations"]}
         out["relations"] += [r for r in draft["relations"] if (r["type"], r["source"], r["target"]) not in have]
+    if isinstance(purpose, str) and purpose.strip() and out["objectives"].get("business_purpose", "").strip() in ("", PLACEHOLDER_PURPOSE):
+        out["objectives"]["business_purpose"] = purpose.strip()
+        kept.append("business purpose taken from the draft; gate 1 is where somebody confirms it")
     check_schema(out)
     check_references(out, cat, Graph(out, cat["classes"]))
     return out, kept

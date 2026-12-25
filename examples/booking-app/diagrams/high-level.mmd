@@ -1,0 +1,24 @@
+flowchart LR
+    Customer(["«actor»<br/>Customer"])
+    Technician(["«actor»<br/>Technician"])
+    Support(["«actor»<br/>Support staff"])
+    Email["«external system»<br/>Email service"]
+    subgraph App["Home repair booking"]
+        Web["«component»<br/>Web app"]
+        Mobile["«component»<br/>Technician app"]
+        Booking["«component»<br/>Booking API"]
+        Notify["«component»<br/>Notification worker"]
+        Jobs[["«queue»<br/>Job queue"]]
+        DB[("«database»<br/>Bookings database")]
+        Photos[("«object store»<br/>Photo store")]
+    end
+    Customer --> Web
+    Technician --> Mobile
+    Support --> Web
+    Web -->|"REST"| Booking
+    Mobile -->|"REST"| Booking
+    Booking -->|"reads and writes bookings"| DB
+    Booking -->|"stores photos"| Photos
+    Booking -->|"publishes jobs"| Jobs
+    Notify -->|"consumes jobs"| Jobs
+    Notify -->|"sends confirmations"| Email

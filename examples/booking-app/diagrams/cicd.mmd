@@ -1,0 +1,15 @@
+flowchart LR
+    Dev(["Developers"])
+    Repo["GitHub repository"]
+    Build["GitHub Actions<br/>build and unit tests"]
+    Scan["Dependency scan"]
+    Registry[("Amazon ECR<br/>image registry")]
+    Deploy["GitHub Actions<br/>deploy job"]
+    Approver(["Team lead"])
+    API["Booking API<br/>Amazon ECS"]
+    Worker["Notification worker<br/>AWS Lambda"]
+    Dev -->|"pull request"| Repo --> Build --> Scan --> Registry
+    Registry --> Deploy
+    Approver -->|"approves release"| Deploy
+    Deploy -->|"long-lived AWS access key"| API
+    Deploy --> Worker

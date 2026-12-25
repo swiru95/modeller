@@ -25,6 +25,7 @@ is not in the repository, because much of its source material is licensed. The c
 | [framework](framework/README.md) | The model, the rules and the command line |
 | [extension](extension/README.md) | The VS Code extension |
 | `reviews/reference-aws` | The example review |
+| [examples](examples/README.md) | A template for describing your own application, and a filled one |
 | [docs/threat-modelling-process.md](docs/threat-modelling-process.md) | The process: steps, sign-offs, exit criteria, AI use |
 
 The [wiki](https://github.com/swiru95/modeller/wiki) is the usage guide, with screenshots.

@@ -1,0 +1,30 @@
+flowchart LR
+    Internet(("Internet"))
+    subgraph AWS["AWS account"]
+        subgraph VPC["VPC"]
+            subgraph Public["Public subnet"]
+                WAF["AWS WAF"]
+                ALB["Application Load Balancer"]
+            end
+            subgraph Private["Private subnet"]
+                API["Booking API<br/>Amazon ECS service"]
+            end
+            subgraph Data["Data subnet"]
+                RDS[("Bookings database<br/>Amazon RDS for PostgreSQL")]
+            end
+        end
+        S3[("Photo store<br/>Amazon S3 bucket")]
+        SQS[["Job queue<br/>Amazon SQS"]]
+        Lambda["Notification worker<br/>AWS Lambda"]
+        Secrets["AWS Secrets Manager"]
+        Trail["AWS CloudTrail"]
+    end
+    Email["Email service (SaaS)"]
+    Internet -->|"HTTPS"| WAF --> ALB
+    ALB -->|"HTTP"| API
+    API --> RDS
+    API --> S3
+    API --> SQS
+    Lambda --> SQS
+    Lambda -->|"HTTPS"| Email
+    API -.->|"reads database password"| Secrets
